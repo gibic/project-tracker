@@ -145,6 +145,13 @@ export interface SearchRepository {
 
 export type NewOAuthClient = Omit<OAuthClient, 'id' | 'createdAt'>
 export type NewOAuthGrant = Omit<OAuthGrant, 'id'>
+/** A fresh token pair; issuing one always clears the authorization code. */
+export type OAuthTokenPair = {
+  accessTokenHash: string
+  accessTokenExpiresAt: Date
+  refreshTokenHash: string
+  refreshTokenExpiresAt: Date
+}
 
 /**
  * OAuth persistence. Unlike the ports above it is not user-scoped: the token endpoint
@@ -156,6 +163,14 @@ export interface OAuthRepository {
   countClientsCreatedSince(since: Date): Promise<number>
   createGrant(data: NewOAuthGrant): Promise<OAuthGrant>
   findGrant(by: { codeHash: string } | { accessTokenHash: string } | { refreshTokenHash: string }): Promise<OAuthGrant | null>
-  updateGrant(id: ID, patch: Partial<NewOAuthGrant>): Promise<OAuthGrant>
+  /**
+   * Stores `tokens` and clears the code only while the grant still holds `current`, in one statement.
+   * Of two requests presenting the same code or refresh token, only the first gets true.
+   */
+  rotateTokens(
+    id: ID,
+    current: { codeHash: string } | { refreshTokenHash: string },
+    tokens: OAuthTokenPair,
+  ): Promise<boolean>
   deleteGrant(id: ID): Promise<void>
 }

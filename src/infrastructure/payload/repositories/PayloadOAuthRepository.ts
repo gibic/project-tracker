@@ -1,9 +1,11 @@
+import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload, Where } from 'payload'
 
 import type { OAuthRepository } from '@/application/ports/repositories'
 import type { OAuthClient, OAuthGrant, TokenEndpointAuthMethod } from '@/domain/oauth/oauth'
 import type { OauthClient as ClientDoc, OauthGrant as GrantDoc } from '@/payload-types'
 
+import { sql } from '@payloadcms/db-postgres'
 import { fromDbId, toDate, toDbId } from './shared'
 
 /*
@@ -92,9 +94,25 @@ export const createPayloadOAuthRepository = (payload: Payload): OAuthRepository 
     return docs[0] ? toGrant(docs[0]) : null
   },
 
-  async updateGrant(id, patch) {
-    const doc = await payload.update({ collection: 'oauth-grants', id: toDbId(id), data: toGrantData(patch), ...asSystem })
-    return toGrant(doc)
+  // Raw SQL: Payload's update reads then writes, so two token requests could both pass a check on the
+  // current hash. Here the check and the write are one statement.
+  async rotateTokens(id, current, tokens) {
+    const db = (payload.db as unknown as PostgresAdapter).drizzle
+    const [column, value] =
+      'codeHash' in current ? ['code_hash', current.codeHash] : ['refresh_token_hash', current.refreshTokenHash]
+    const { rows } = await db.execute(sql`
+      UPDATE oauth_grants SET
+        code_hash = NULL,
+        code_expires_at = NULL,
+        access_token_hash = ${tokens.accessTokenHash},
+        access_token_expires_at = ${tokens.accessTokenExpiresAt.toISOString()},
+        refresh_token_hash = ${tokens.refreshTokenHash},
+        refresh_token_expires_at = ${tokens.refreshTokenExpiresAt.toISOString()},
+        updated_at = now()
+      WHERE id = ${toDbId(id)} AND ${sql.identifier(column)} = ${value}
+      RETURNING id
+    `)
+    return rows.length > 0
   },
 
   async deleteGrant(id) {

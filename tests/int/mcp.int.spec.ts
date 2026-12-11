@@ -49,8 +49,8 @@ const projectNames = async (response: Response): Promise<string[]> => {
   return JSON.parse(result.content[0].text).map((p: { name: string }) => p.name)
 }
 
-/** An OAuth access token for `user`, through the real consent and token exchange. */
-const oauthToken = async (user: User): Promise<string> => {
+/** A fresh client and an authorization code for `user`, through the real consent step. */
+const authorizationCode = async (user: User) => {
   const ctx = createOAuthContext(payload)
   // Created through the repository: the public registration endpoint is capped per hour for the whole app.
   const client = await ctx.oauth.createClient({
@@ -68,14 +68,15 @@ const oauthToken = async (user: User): Promise<string> => {
     code_challenge: CHALLENGE,
     code_challenge_method: 'S256',
   })
-  const code = new URL(redirect).searchParams.get('code')!
-  const tokens = await exchangeToken(
-    ctx,
-    { grant_type: 'authorization_code', code, code_verifier: VERIFIER },
-    { clientId: client.clientId },
-  )
-  return tokens.access_token
+  return { ctx, clientId: client.clientId, code: new URL(redirect).searchParams.get('code')! }
 }
+
+const redeemCode = ({ ctx, clientId, code }: Awaited<ReturnType<typeof authorizationCode>>) =>
+  exchangeToken(ctx, { grant_type: 'authorization_code', code, code_verifier: VERIFIER }, { clientId })
+
+/** An OAuth access token for `user`, through the real consent and token exchange. */
+const oauthToken = async (user: User): Promise<string> =>
+  (await redeemCode(await authorizationCode(user))).access_token
 
 beforeAll(async () => {
   payload = await getPayload({ config: await config })
@@ -120,9 +121,35 @@ describe('MCP endpoint authentication', () => {
     const ctx = createOAuthContext(payload)
     const token = await oauthToken(users[0])
     const grant = await ctx.oauth.findGrant({ accessTokenHash: nodeOAuthCrypto.hash(token) })
-    await ctx.oauth.updateGrant(grant!.id, { accessTokenExpiresAt: new Date(Date.now() - ACCESS_TOKEN_TTL_MS) })
+    await payload.update({
+      collection: 'oauth-grants',
+      id: Number(grant!.id),
+      data: { accessTokenExpiresAt: new Date(Date.now() - ACCESS_TOKEN_TTL_MS).toISOString() },
+      overrideAccess: true,
+    })
 
     expect((await listProjects(token)).status).toBe(401)
+  })
+
+  // The check of the presented code or refresh token and the write of the new pair are one SQL statement.
+  it('lets only one of two parallel requests use the same code or refresh token', async () => {
+    const authorized = await authorizationCode(users[0])
+    const codes = await Promise.allSettled([redeemCode(authorized), redeemCode(authorized)])
+    expect(codes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+
+    const tokens = codes.find((r) => r.status === 'fulfilled')!.value
+    const refresh = () =>
+      exchangeToken(
+        authorized.ctx,
+        { grant_type: 'refresh_token', refresh_token: tokens.refresh_token },
+        { clientId: authorized.clientId },
+      )
+    const refreshes = await Promise.allSettled([refresh(), refresh()])
+    expect(refreshes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+
+    const winner = refreshes.find((r) => r.status === 'fulfilled')!.value
+    expect((await listProjects(winner.access_token)).status).toBe(200)
+    expect((await listProjects(tokens.access_token)).status).toBe(401)
   })
 
   it('acts as the API key owner, and only sees their data', async () => {

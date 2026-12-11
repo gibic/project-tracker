@@ -159,18 +159,25 @@ const authenticateClient = async (ctx: OAuthContext, credentials: ClientCredenti
   return client
 }
 
-const issueTokens = async (ctx: OAuthContext, grant: OAuthGrant): Promise<TokenResponse> => {
+/**
+ * Codes and refresh tokens are single use: the new pair is stored only if `current` is still the
+ * grant's, so when two requests present the same one, the second gets `invalid_grant`.
+ */
+const issueTokens = async (
+  ctx: OAuthContext,
+  grant: OAuthGrant,
+  current: { codeHash: string } | { refreshTokenHash: string },
+): Promise<TokenResponse> => {
   const now = ctx.clock.now().getTime()
   const accessToken = ctx.crypto.randomToken(TOKEN_PREFIX.accessToken)
   const refreshToken = ctx.crypto.randomToken(TOKEN_PREFIX.refreshToken)
-  await ctx.oauth.updateGrant(grant.id, {
-    codeHash: null,
-    codeExpiresAt: null,
+  const rotated = await ctx.oauth.rotateTokens(grant.id, current, {
     accessTokenHash: ctx.crypto.hash(accessToken),
     accessTokenExpiresAt: new Date(now + ACCESS_TOKEN_TTL_MS),
     refreshTokenHash: ctx.crypto.hash(refreshToken),
     refreshTokenExpiresAt: new Date(now + REFRESH_TOKEN_TTL_MS),
   })
+  if (!rotated) throw invalidGrant('codeHash' in current ? 'Authorization code is invalid' : 'Refresh token is invalid')
   return {
     access_token: accessToken,
     token_type: 'Bearer',
@@ -192,8 +199,9 @@ export const exchangeToken = async (
   const now = ctx.clock.now()
 
   if (params.grant_type === 'authorization_code') {
-    const grant = params.code ? await ctx.oauth.findGrant({ codeHash: ctx.crypto.hash(params.code) }) : null
-    if (!grant || grant.client !== client.id) throw invalidGrant('Authorization code is invalid')
+    const codeHash = params.code ? ctx.crypto.hash(params.code) : null
+    const grant = codeHash ? await ctx.oauth.findGrant({ codeHash }) : null
+    if (!codeHash || !grant || grant.client !== client.id) throw invalidGrant('Authorization code is invalid')
     if (isExpired(grant.codeExpiresAt, now)) {
       await ctx.oauth.deleteGrant(grant.id)
       throw invalidGrant('Authorization code has expired')
@@ -207,19 +215,18 @@ export const exchangeToken = async (
     ) {
       throw invalidGrant('code_verifier does not match the code challenge')
     }
-    return issueTokens(ctx, grant)
+    return issueTokens(ctx, grant, { codeHash })
   }
 
   if (params.grant_type === 'refresh_token') {
-    const grant = params.refresh_token
-      ? await ctx.oauth.findGrant({ refreshTokenHash: ctx.crypto.hash(params.refresh_token) })
-      : null
-    if (!grant || grant.client !== client.id) throw invalidGrant('Refresh token is invalid')
+    const refreshTokenHash = params.refresh_token ? ctx.crypto.hash(params.refresh_token) : null
+    const grant = refreshTokenHash ? await ctx.oauth.findGrant({ refreshTokenHash }) : null
+    if (!refreshTokenHash || !grant || grant.client !== client.id) throw invalidGrant('Refresh token is invalid')
     if (isExpired(grant.refreshTokenExpiresAt, now)) {
       await ctx.oauth.deleteGrant(grant.id)
       throw invalidGrant('Refresh token has expired. Reconnect the app.')
     }
-    return issueTokens(ctx, grant)
+    return issueTokens(ctx, grant, { refreshTokenHash })
   }
 
   throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token')

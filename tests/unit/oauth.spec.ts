@@ -50,10 +50,12 @@ const createInMemoryOAuth = () => {
       const [field, value] = Object.entries(by)[0] as [keyof OAuthGrant, string]
       return [...grants.values()].find((g) => g[field] === value) ?? null
     },
-    async updateGrant(id, patch) {
-      const grant = { ...grants.get(id)!, ...patch }
-      grants.set(id, grant)
-      return grant
+    async rotateTokens(id, current, tokens) {
+      const grant = grants.get(id)
+      const [field, value] = Object.entries(current)[0] as [keyof OAuthGrant, string]
+      if (!grant || grant[field] !== value) return false
+      grants.set(id, { ...grant, ...tokens, codeHash: null, codeExpiresAt: null })
+      return true
     },
     async deleteGrant(id) {
       grants.delete(id)
@@ -218,6 +220,18 @@ describe('oauth tokens', () => {
     expect(await authenticateAccessToken(env.ctx, second.access_token)).toBe('42')
     expect(await authenticateAccessToken(env.ctx, first.access_token)).toBeNull()
     await expect(refresh(first.refresh_token)).rejects.toMatchObject({ code: 'invalid_grant' })
+  })
+
+  it('lets only one of two parallel requests use the same code or refresh token', async () => {
+    const env = await authorize()
+    const codes = await Promise.allSettled([redeem(env), redeem(env)])
+    expect(codes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+
+    const { refresh_token } = codes.find((r) => r.status === 'fulfilled')!.value
+    const refresh = () => exchangeToken(env.ctx, { grant_type: 'refresh_token', refresh_token }, env.credentials)
+    const refreshes = await Promise.allSettled([refresh(), refresh()])
+    expect(refreshes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(refreshes.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: 'invalid_grant' } })
   })
 
   it('requires the secret of confidential clients and binds codes to their client', async () => {
