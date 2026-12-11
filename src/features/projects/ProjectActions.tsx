@@ -4,9 +4,11 @@ import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, Trash2Icon } from 'lucide-
 import { useState, useTransition } from 'react'
 
 import type { Project } from '@/domain/projects/project'
+import type { ActionResult } from '../shared/actionResult'
 
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
+import { callAction } from '../shared/callAction'
 import { deleteProjectAction, setProjectArchivedAction } from './actions'
 import { ProjectForm } from './ProjectForm'
 
@@ -16,10 +18,10 @@ export function ProjectActions({ project }: { project: Project }) {
   const [error, setError] = useState<string | null>(null)
   const archived = project.status === 'archived'
 
-  const run = (action: () => Promise<{ ok: boolean; error?: string } | undefined>) =>
+  const run = (action: () => Promise<ActionResult<unknown>>) =>
     startTransition(async () => {
-      const result = await action()
-      setError(result && !result.ok ? (result.error ?? null) : null)
+      const result = await callAction(action())
+      setError(result.ok ? null : result.error)
     })
 
   return (

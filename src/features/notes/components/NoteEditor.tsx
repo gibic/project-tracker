@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/utilities/ui'
+import { callAction } from '../../shared/callAction'
 import { previewNoteAction, saveNoteAction } from '../actions'
 import { NoteHtml } from './NoteHtml'
 
@@ -37,22 +38,24 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
   const showPreview = () => {
     setTab('preview')
     startTransition(async () => {
-      const result = await previewNoteAction(body)
+      const result = await callAction(previewNoteAction(body))
       setPreviewHtml(result.ok ? result.data : `<p>${result.error}</p>`)
     })
   }
 
   const submit = (formData: FormData) => {
     startTransition(async () => {
-      const result = await saveNoteAction(note?.id ?? null, {
-        title: formData.get('title'),
-        body,
-        tags: formData.get('tags'),
-        projectIds,
-        taskIds,
-      })
+      const result = await callAction(
+        saveNoteAction(note?.id ?? null, {
+          title: formData.get('title'),
+          body,
+          tags: formData.get('tags'),
+          projectIds,
+          taskIds,
+        }),
+      )
       // Success redirects; only failures come back.
-      if (result && !result.ok) setError({ message: result.error, field: result.field })
+      if (!result.ok) setError({ message: result.error, field: result.field })
     })
   }
 

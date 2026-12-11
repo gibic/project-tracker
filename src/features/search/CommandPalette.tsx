@@ -36,6 +36,7 @@ import { MAX_SEARCH_QUERY, matchesSearchTerms, parseSearchTerms, type SearchKind
 import { TASK_STATUS_LABELS } from '@/domain/tasks/task'
 import { cn } from '@/utilities/ui'
 import { createProjectAction } from '../projects/actions'
+import { callAction } from '../shared/callAction'
 import { projectDotClass } from '../projects/colors'
 import { useUIStore } from '../shell/uiStore'
 import { createTaskAction } from '../tasks/actions'
@@ -155,13 +156,13 @@ function PaletteBody({ projects, close }: { projects: Promise<PaletteProject[]>;
 
   const createTask = (project: PaletteProject, title: string) =>
     submit(async () => {
-      const result = await createTaskAction({ projectId: project.id, title })
+      const result = await callAction(createTaskAction({ projectId: project.id, title }))
       return result.ok ? { ok: true, href: taskHref(project.id, result.data.id) } : result
     })
 
   const createProject = (name: string) =>
     submit(async () => {
-      const result = await createProjectAction({ name })
+      const result = await callAction(createProjectAction({ name }))
       return result.ok ? { ok: true, href: `/projects/${result.data.id}` } : result
     })
 

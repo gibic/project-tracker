@@ -5,11 +5,19 @@ import { useActionState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { orWhenUnreachable, UNREACHABLE_MESSAGE } from '../shared/callAction'
 import { loginAction, type LoginState } from './actions'
 
 /** `next` is where to go after signing in (validated server-side to a same-origin path). */
 export function LoginForm({ next }: { next?: string }) {
-  const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {})
+  const [state, formAction, pending] = useActionState<LoginState, FormData>(
+    (previous, formData) =>
+      orWhenUnreachable(loginAction(previous, formData), {
+        error: UNREACHABLE_MESSAGE,
+        email: String(formData.get('email') ?? ''),
+      }),
+    {},
+  )
 
   return (
     <form action={formAction} className="flex flex-col gap-4">

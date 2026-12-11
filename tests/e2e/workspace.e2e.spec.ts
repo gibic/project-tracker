@@ -110,6 +110,21 @@ test.describe('Workspace', () => {
     await expectStillInTodo()
   })
 
+  test('keeps a form open with a message when its save never reaches the server', async () => {
+    await page.goto(`${baseURL}/projects`)
+    await page.route(
+      '**/projects',
+      (route) => (route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback()),
+      { times: 1 },
+    )
+    await page.getByRole('button', { name: 'New project' }).click()
+    await page.getByLabel('Name').fill('Never saved')
+    await page.getByRole('button', { name: 'Create project' }).click()
+
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('reach the server')
+    await expect(page.getByLabel('Name')).toHaveValue('Never saved')
+  })
+
   test('searches and creates tasks from the command palette', async () => {
     const palette = page.getByRole('dialog', { name: 'Command palette' })
 

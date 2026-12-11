@@ -1,6 +1,6 @@
 'use client'
 
-import { unstable_rethrow, useRouter } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { useTransition } from 'react'
 
 import type { ID } from '@/domain/shared/types'
@@ -28,6 +28,7 @@ import {
   updateChecklistItemAction,
   updateTaskAction,
 } from './actions'
+import { callAction } from '../shared/callAction'
 import { useBoardStoreApi } from './BoardStoreProvider'
 
 type TaskForm = Partial<Record<keyof TaskInput, unknown>> & { status?: unknown }
@@ -40,20 +41,6 @@ const randomUUID = (): string => {
   bytes[8] = (bytes[8] & 0x3f) | 0x80 // RFC 4122 variant
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
-/**
- * A server action whose request never gets an answer (connection lost) rejects instead of returning
- * a result. Turned into a failed result, it shows the board's message instead of the error page.
- */
-const callAction = async <T>(action: Promise<ActionResult<T>>): Promise<ActionResult<T>> => {
-  try {
-    return await action
-  } catch (error) {
-    unstable_rethrow(error) // Next.js redirects (e.g. to /login) still go through
-    console.error(error)
-    return { ok: false, error: 'Could not reach the server. Check your connection and try again.' }
-  }
 }
 
 /**

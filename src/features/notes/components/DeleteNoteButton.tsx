@@ -4,6 +4,7 @@ import { Trash2Icon } from 'lucide-react'
 import { useTransition } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { callAction } from '../../shared/callAction'
 import { deleteNoteAction } from '../actions'
 
 export function DeleteNoteButton({ id, title }: { id: string; title: string }) {
@@ -16,8 +17,8 @@ export function DeleteNoteButton({ id, title }: { id: string; title: string }) {
       onClick={() => {
         if (!confirm(`Delete "${title}"?`)) return
         startTransition(async () => {
-          const result = await deleteNoteAction(id)
-          if (result && !result.ok) alert(result.error)
+          const result = await callAction(deleteNoteAction(id))
+          if (!result.ok) alert(result.error)
         })
       }}
     >

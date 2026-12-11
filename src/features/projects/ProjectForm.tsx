@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { PROJECT_COLORS, type Project, type ProjectColor } from '@/domain/projects/project'
 import { cn } from '@/utilities/ui'
+import { callAction } from '../shared/callAction'
 import { createProjectAction, updateProjectAction } from './actions'
 import { projectDotClass } from './colors'
 
@@ -22,7 +23,7 @@ export function ProjectForm({ project, onDone }: { project?: Project; onDone?: (
   const submit = (formData: FormData) => {
     const input = { name: formData.get('name'), description: formData.get('description'), color }
     startTransition(async () => {
-      const result = project ? await updateProjectAction(project.id, input) : await createProjectAction(input)
+      const result = await callAction(project ? updateProjectAction(project.id, input) : createProjectAction(input))
       if (!result.ok) return setError(result.error)
       setError(null)
       onDone?.()
