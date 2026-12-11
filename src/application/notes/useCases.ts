@@ -51,8 +51,10 @@ export const updateNote = async (ctx: AppContext, id: ID, input: NoteFormInput):
   const given = definedFields(input)
   const fields = validateNoteInput({ ...note, ...given })
   await assertTitleIsFree(ctx, fields.title, id)
+  // References are written (so checked) only when the caller sent them; `givenFields` drops the rest.
+  const references = 'projectIds' in given || 'taskIds' in given ? await ownedReferences(ctx, fields) : {}
   return ctx.notes.update(id, {
-    ...givenFields({ ...fields, ...(await ownedReferences(ctx, fields)) }, given),
+    ...givenFields({ ...fields, ...references }, given),
     ...('body' in given && { linkKeys: deriveLinkKeys(fields.body) }),
   })
 }
