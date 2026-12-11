@@ -23,6 +23,30 @@ test.describe('Workspace', () => {
     await cleanupTestUser()
   })
 
+  /** A separate project with one "Stays put" task in To do, opened on its board; later tests keep theirs. */
+  const openOwnBoard = async (name: string) => {
+    const payload = await getPayload({ config })
+    const owner = (await payload.find({ collection: 'users', where: { email: { equals: testUser.email } } })).docs[0]
+    const project = await payload.create({
+      collection: 'projects',
+      data: { name: `${name} ${Date.now()}`, color: 'slate', status: 'active', owner: owner.id },
+    })
+    await payload.create({
+      collection: 'tasks',
+      data: { title: 'Stays put', project: project.id, status: 'todo', priority: 'medium', position: 1024, owner: owner.id },
+      user: owner, // the project field only accepts the user's own projects
+    })
+    await page.goto(`${baseURL}/projects/${project.id}`)
+    const card = page.getByRole('region', { name: 'To do' }).getByRole('button', { name: /Stays put/ })
+    await expect(card).toBeVisible()
+    return { payload, project, card }
+  }
+
+  const expectStillInTodo = async () => {
+    await expect(page.getByRole('region', { name: 'To do' }).getByText('Stays put')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Done' }).getByText('Stays put')).toHaveCount(0)
+  }
+
   test('redirects to login and signs in', async () => {
     await page.goto(baseURL)
     await expect(page).toHaveURL(`${baseURL}/login`)
@@ -61,30 +85,29 @@ test.describe('Workspace', () => {
   })
 
   test('reloads the board from the server when a move fails', async () => {
-    // Its own project, created and archived behind the open page's back, so later tests keep theirs.
-    const payload = await getPayload({ config })
-    const owner = (await payload.find({ collection: 'users', where: { email: { equals: testUser.email } } })).docs[0]
-    const project = await payload.create({
-      collection: 'projects',
-      data: { name: `Archived later ${Date.now()}`, color: 'slate', status: 'active', owner: owner.id },
-    })
-    await payload.create({
-      collection: 'tasks',
-      data: { title: 'Stays put', project: project.id, status: 'todo', priority: 'medium', position: 1024, owner: owner.id },
-      user: owner, // the project field only accepts the user's own projects
-    })
-    await page.goto(`${baseURL}/projects/${project.id}`)
-    const card = page.getByRole('region', { name: 'To do' }).getByRole('button', { name: /Stays put/ })
-    await expect(card).toBeVisible()
-
+    const { payload, project, card } = await openOwnBoard('Archived later')
+    // Archived behind the open page's back, so the server refuses the move.
     await payload.update({ collection: 'projects', id: project.id, data: { status: 'archived' } })
     await card.dragTo(page.getByRole('region', { name: 'Done' }))
 
     await expect(page.getByRole('main').getByRole('alert')).toContainText('is archived')
     // Only a reload from the server knows the project is archived now; a local undo would not.
     await expect(page.getByRole('main').getByText('Archived', { exact: true })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'To do' }).getByText('Stays put')).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Done' }).getByText('Stays put')).toHaveCount(0)
+    await expectStillInTodo()
+  })
+
+  test('shows a message and reloads the board when a save never reaches the server', async () => {
+    const { project, card } = await openOwnBoard('Connection lost')
+    // Drop only the save (a server action POST to the page URL), not the reload that follows it.
+    await page.route(
+      `**/projects/${project.id}`,
+      (route) => (route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback()),
+      { times: 1 },
+    )
+    await card.dragTo(page.getByRole('region', { name: 'Done' }))
+
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('reach the server')
+    await expectStillInTodo()
   })
 
   test('searches and creates tasks from the command palette', async () => {

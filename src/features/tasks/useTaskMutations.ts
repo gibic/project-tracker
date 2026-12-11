@@ -1,6 +1,6 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { unstable_rethrow, useRouter } from 'next/navigation'
 import { useTransition } from 'react'
 
 import type { ID } from '@/domain/shared/types'
@@ -43,6 +43,20 @@ const randomUUID = (): string => {
 }
 
 /**
+ * A server action whose request never gets an answer (connection lost) rejects instead of returning
+ * a result. Turned into a failed result, it shows the board's message instead of the error page.
+ */
+const callAction = async <T>(action: Promise<ActionResult<T>>): Promise<ActionResult<T>> => {
+  try {
+    return await action
+  } catch (error) {
+    unstable_rethrow(error) // Next.js redirects (e.g. to /login) still go through
+    console.error(error)
+    return { ok: false, error: 'Could not reach the server. Check your connection and try again.' }
+  }
+}
+
+/**
  * Bridges board UI and server actions: optimistic store update first, server call second.
  * Server revalidation then syncs the store; on failure the server's copy is reloaded instead.
  */
@@ -78,14 +92,14 @@ export function useTaskMutations() {
     setError(null)
     applyMove(taskId, status, position, new Date())
     startTransition(async () => {
-      const result = await moveTaskAction({ taskId, status, beforeId, afterId })
+      const result = await callAction(moveTaskAction({ taskId, status, beforeId, afterId }))
       if (!result.ok) rollback(result.error)
     })
   }
 
   const create = (input: TaskForm, onDone?: () => void) => {
     startTransition(async () => {
-      const result = await createTaskAction({ ...input, projectId: store.getState().projectId })
+      const result = await callAction(createTaskAction({ ...input, projectId: store.getState().projectId }))
       if (!result.ok) return fail(result.error)
       store.getState().upsertTask(result.data)
       onDone?.()
@@ -94,7 +108,7 @@ export function useTaskMutations() {
 
   const update = (id: ID, input: TaskForm, onDone?: () => void) => {
     startTransition(async () => {
-      const result = await updateTaskAction(id, input)
+      const result = await callAction(updateTaskAction(id, input))
       if (!result.ok) return fail(result.error)
       store.getState().upsertTask(result.data)
       onDone?.()
@@ -104,7 +118,7 @@ export function useTaskMutations() {
   /** Opens the copy once the server has created it. */
   const duplicate = (id: ID) => {
     startTransition(async () => {
-      const result = await duplicateTaskAction(id)
+      const result = await callAction(duplicateTaskAction(id))
       if (!result.ok) return fail(result.error)
       store.getState().upsertTask(result.data)
       store.getState().openTask(result.data.id)
@@ -115,7 +129,7 @@ export function useTaskMutations() {
     store.getState().removeTask(id)
     onDone?.()
     startTransition(async () => {
-      const result = await deleteTaskAction(id)
+      const result = await callAction(deleteTaskAction(id))
       if (!result.ok) rollback(result.error)
     })
   }
@@ -142,7 +156,7 @@ export function useTaskMutations() {
     setError(null)
     setChecklist(taskId, next)
     startTransition(async () => {
-      const result = await persist()
+      const result = await callAction(persist())
       if (!result.ok) rollback(result.error)
     })
   }
