@@ -5,7 +5,7 @@ import type { Note, NoteSummary } from '@/domain/notes/note'
 import type { Note as NoteDoc } from '@/payload-types'
 
 import { lexicalToMarkdown, markdownToLexical, type LexicalState } from '../richText'
-import { asUser, fromDbId, isNotFound, toDbId, type RepositoryScope } from './shared'
+import { asUser, fromDbId, isNotFound, toDbId, withRowLock, type RepositoryScope } from './shared'
 
 const summarySelect = {
   title: true,
@@ -125,13 +125,13 @@ export const createPayloadNoteRepository = (scope: RepositoryScope): NoteReposit
       return toNote(doc)
     },
 
+    // Locked: Payload rewrites the whole row, which would undo a concurrent change (see `withRowLock`).
+    // The markdown conversion runs before the lock, so the lock is held only for the write.
     async update(id, patch) {
-      const doc = await payload.update({
-        collection: 'notes',
-        id: toDbId(id),
-        data: await toData(patch),
-        ...asUser(scope),
-      })
+      const data = await toData(patch)
+      const doc = await withRowLock(scope, 'notes', id, (inTransaction) =>
+        payload.update({ collection: 'notes', id: toDbId(id), data, ...inTransaction() }),
+      )
       return toNote(doc)
     },
 

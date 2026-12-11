@@ -4,7 +4,7 @@ import type { Task, TaskInput, TaskStatus } from '@/domain/tasks/task'
 
 import { assertProjectIsActive } from '@/domain/projects/project'
 import { NotFoundError, ValidationError } from '@/domain/shared/errors'
-import { definedFields } from '@/domain/shared/validation'
+import { definedFields, givenFields } from '@/domain/shared/validation'
 import {
   addChecklistItem as addItem,
   buildChecklist,
@@ -106,7 +106,8 @@ export const updateTask = async (
   input: Partial<Record<keyof TaskInput, unknown>> & { status?: unknown },
 ): Promise<Task> => {
   const task = await requireEditableTask(ctx, id)
-  const fields = validateTaskInput({ ...task, ...definedFields(input) })
+  const given = definedFields(input)
+  const fields = givenFields(validateTaskInput({ ...task, ...given }), given)
 
   if (input.status === undefined || input.status === task.status) return ctx.tasks.update(id, fields)
 
@@ -216,6 +217,7 @@ export const deleteTask = async (ctx: AppContext, id: ID): Promise<void> => {
 }
 
 // Checklist. Each change rewrites the task's item list; only the touched item's position changes.
+// The repository applies `change` to the latest list atomically, so parallel changes all survive.
 
 const changeChecklist = async (
   ctx: AppContext,
@@ -223,7 +225,7 @@ const changeChecklist = async (
   change: (items: ChecklistItem[]) => ChecklistItem[],
 ): Promise<Task> => {
   const task = await requireEditableTask(ctx, taskId)
-  return ctx.tasks.update(task.id, { checklist: change(task.checklist) })
+  return ctx.tasks.updateChecklist(task.id, change)
 }
 
 export interface AddChecklistItemInput {

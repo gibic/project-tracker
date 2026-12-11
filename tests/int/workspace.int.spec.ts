@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { AppContext } from '@/application/context'
 import type { User } from '@/payload-types'
 
-import { createNote, getNote, listNotes } from '@/application/notes/useCases'
+import { createNote, getNote, listNotes, updateNote } from '@/application/notes/useCases'
 import { createProject, deleteProject, getProjectBoard, listProjects } from '@/application/projects/useCases'
 import {
   addChecklistItem,
@@ -12,6 +12,7 @@ import {
   moveChecklistItem,
   moveTask,
   updateChecklistItem,
+  updateTask,
 } from '@/application/tasks/useCases'
 import { NotFoundError } from '@/domain/shared/errors'
 import { createAppContext } from '@/infrastructure/container'
@@ -164,6 +165,37 @@ describe('Payload repositories', () => {
     ])
     expect(stored.checklist[1].position).toBe(1536)
     await expect(addChecklistItem(bob, task.id, { text: 'Hijack' })).rejects.toThrow(NotFoundError)
+  })
+
+  // Payload's update rewrites the whole row from its own earlier read, so without the row lock
+  // these calls undo each other.
+  it('keeps every change made to one task or note in parallel', async () => {
+    const project = await createProject(alice, { name: 'Parallel' })
+    const task = await createTask(alice, { projectId: project.id, title: 'Release', recurrence: 'weekly' })
+    const texts = ['One', 'Two', 'Three', 'Four', 'Five']
+
+    await Promise.all([
+      updateTask(alice, task.id, { title: 'Release 1.0' }),
+      updateTask(alice, task.id, { priority: 'urgent' }),
+      ...texts.map((text) => addChecklistItem(alice, task.id, { text })),
+    ])
+
+    const { tasks } = await getProjectBoard(alice, project.id)
+    const stored = tasks.find((t) => t.id === task.id)!
+    expect(stored).toMatchObject({ title: 'Release 1.0', priority: 'urgent', recurrence: 'weekly' })
+    expect(stored.checklist.map((i) => i.text).sort()).toEqual([...texts].sort())
+
+    const note = await createNote(alice, { title: `Parallel ${suffix}`, body: 'old' })
+    await Promise.all([
+      updateNote(alice, note.id, { body: 'new body' }),
+      updateNote(alice, note.id, { tags: ['a'] }),
+      updateNote(alice, note.id, { projectIds: [project.id] }),
+    ])
+    expect((await getNote(alice, note.id)).note).toMatchObject({ body: 'new body', tags: ['a'], projectIds: [project.id] })
+
+    // Bob can neither lock nor change Alice's rows.
+    await expect(bob.tasks.updateChecklist(task.id, () => [])).rejects.toThrow(NotFoundError)
+    await expect(bob.notes.update(note.id, { tags: [] })).rejects.toThrow(NotFoundError)
   })
 
   it('round-trips markdown through Lexical and resolves links', async () => {

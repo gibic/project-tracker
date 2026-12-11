@@ -13,6 +13,7 @@ import type { Project } from '@/domain/projects/project'
 import type { Task } from '@/domain/tasks/task'
 
 import { titleKey } from '@/domain/notes/note'
+import { NotFoundError } from '@/domain/shared/errors'
 import { emptyStatusCounts } from '@/domain/tasks/progress'
 import { matchesSearchTerms, type SearchKind } from '@/domain/search/search'
 
@@ -111,6 +112,14 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
     },
     async update(id, patch) {
       const task = { ...tasks.get(id)!, ...patch, updatedAt: stamp() }
+      tasks.set(id, task)
+      return task
+    },
+    // No await between read and write, so it is atomic like the row lock in the Payload adapter.
+    async updateChecklist(id, change) {
+      const current = tasks.get(id)
+      if (!current) throw new NotFoundError('Task', id)
+      const task = { ...current, checklist: change(current.checklist), updatedAt: stamp() }
       tasks.set(id, task)
       return task
     },

@@ -6,7 +6,7 @@ import type { Task, TaskSummary } from '@/domain/tasks/task'
 
 import { deriveLinkKeys, extractWikiLinks, titleKey, validateNoteInput } from '@/domain/notes/note'
 import { NotFoundError, ValidationError } from '@/domain/shared/errors'
-import { definedFields } from '@/domain/shared/validation'
+import { definedFields, givenFields } from '@/domain/shared/validation'
 
 const requireNote = async (ctx: AppContext, id: ID): Promise<Note> => {
   const note = await ctx.notes.findById(id)
@@ -48,12 +48,12 @@ export const createNote = async (ctx: AppContext, input: NoteFormInput): Promise
 /** Fields left `undefined` keep their current value. */
 export const updateNote = async (ctx: AppContext, id: ID, input: NoteFormInput): Promise<Note> => {
   const note = await requireNote(ctx, id)
-  const fields = validateNoteInput({ ...note, ...definedFields(input) })
+  const given = definedFields(input)
+  const fields = validateNoteInput({ ...note, ...given })
   await assertTitleIsFree(ctx, fields.title, id)
   return ctx.notes.update(id, {
-    ...fields,
-    ...(await ownedReferences(ctx, fields)),
-    linkKeys: deriveLinkKeys(fields.body),
+    ...givenFields({ ...fields, ...(await ownedReferences(ctx, fields)) }, given),
+    ...('body' in given && { linkKeys: deriveLinkKeys(fields.body) }),
   })
 }
 

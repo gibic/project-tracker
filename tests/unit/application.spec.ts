@@ -174,6 +174,23 @@ describe('tasks', () => {
     expect((await updateTask(ctx, task.id, { title: 'Release 1.0' })).checklist).toHaveLength(2)
   })
 
+  it('keeps every change when the same task is edited in parallel', async () => {
+    const { ctx, project, store } = await setup()
+    const task = await createTask(ctx, { projectId: project.id, title: 'Release', recurrence: 'weekly' })
+
+    await Promise.all([
+      updateTask(ctx, task.id, { title: 'Release 1.0' }),
+      updateTask(ctx, task.id, { priority: 'urgent' }),
+      addChecklistItem(ctx, task.id, { text: 'Build' }),
+      addChecklistItem(ctx, task.id, { text: 'Test' }),
+      addChecklistItem(ctx, task.id, { text: 'Ship' }),
+    ])
+
+    const stored = store.tasks.get(task.id)!
+    expect(stored).toMatchObject({ title: 'Release 1.0', priority: 'urgent', recurrence: 'weekly' })
+    expect(stored.checklist.map((i) => i.text).sort()).toEqual(['Build', 'Ship', 'Test'])
+  })
+
   it('duplicates a task directly below the original', async () => {
     const { ctx, project } = await setup()
     const a = await createTask(ctx, {
@@ -320,6 +337,24 @@ describe('notes', () => {
     const note = await createNote(ctx, { title: 'N', body: 'old', tags: ['a'], projectIds: [project.id] })
     const updated = await updateNote(ctx, note.id, { body: 'See [[Other]]' })
     expect(updated).toMatchObject({ title: 'N', tags: ['a'], projectIds: [project.id], linkKeys: ['other'] })
+  })
+
+  it('keeps every change when the same note is edited in parallel', async () => {
+    const { ctx, project, store } = await setup()
+    const note = await createNote(ctx, { title: 'N', body: 'old' })
+
+    await Promise.all([
+      updateNote(ctx, note.id, { body: 'See [[Other]]' }),
+      updateNote(ctx, note.id, { tags: ['a'] }),
+      updateNote(ctx, note.id, { projectIds: [project.id] }),
+    ])
+
+    expect(store.notes.get(note.id)).toMatchObject({
+      body: 'See [[Other]]',
+      linkKeys: ['other'],
+      tags: ['a'],
+      projectIds: [project.id],
+    })
   })
 
   it('counts tags', async () => {

@@ -29,3 +29,10 @@ export const oneOf = <T extends string>(
 /** Drops `undefined` entries so a partial update can be spread over the current values. */
 export const definedFields = <T extends object>(input: T): Partial<T> =>
   Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) as Partial<T>
+
+/**
+ * The entries of `values` whose key the caller sent in `given`. A partial update writes only
+ * these, so it cannot undo a concurrent change to a field it did not touch.
+ */
+export const givenFields = <T extends object>(values: T, given: object): Partial<T> =>
+  Object.fromEntries(Object.entries(values).filter(([key]) => key in given)) as Partial<T>

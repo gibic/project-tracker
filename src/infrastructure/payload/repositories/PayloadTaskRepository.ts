@@ -8,7 +8,7 @@ import type { Task as TaskDoc } from '@/payload-types'
 import { sql } from '@payloadcms/db-postgres'
 import { sortChecklist } from '@/domain/tasks/checklist'
 import { emptyStatusCounts } from '@/domain/tasks/progress'
-import { asUser, fromDbId, isNotFound, toDate, toDbId, type RepositoryScope } from './shared'
+import { asUser, fromDbId, isNotFound, toDate, toDbId, withRowLock, type RepositoryScope } from './shared'
 
 const toTaskSummary = (doc: Omit<TaskDoc, 'description' | 'checklist'>): TaskSummary => ({
   id: fromDbId(doc.id),
@@ -196,10 +196,24 @@ export const createPayloadTaskRepository = (scope: RepositoryScope): TaskReposit
       return toTask(doc)
     },
 
-    async update(id, patch) {
-      const doc = await payload.update({ collection: 'tasks', id: toDbId(id), data: toData(patch), ...asUser(scope) })
-      return toTask(doc)
-    },
+    // Locked: Payload rewrites the whole row, which would undo a concurrent change (see `withRowLock`).
+    update: (id, patch) =>
+      withRowLock(scope, 'tasks', id, async (inTransaction) =>
+        toTask(await payload.update({ collection: 'tasks', id: toDbId(id), data: toData(patch), ...inTransaction() })),
+      ),
+
+    // The read happens under the lock too, so `change` always gets the latest saved list.
+    updateChecklist: (id, change) =>
+      withRowLock(scope, 'tasks', id, async (inTransaction) => {
+        const current = toTask(await payload.findByID({ collection: 'tasks', id: toDbId(id), ...inTransaction() }))
+        const doc = await payload.update({
+          collection: 'tasks',
+          id: toDbId(id),
+          data: toData({ checklist: change(current.checklist) }),
+          ...inTransaction(),
+        })
+        return toTask(doc)
+      }),
 
     // Raw SQL because Payload's update-by-where reads then writes, which two requests can both pass.
     // Raw SQL skips access control, so it filters on `owner_id` itself (like `countByStatus`).

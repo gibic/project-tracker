@@ -72,6 +72,12 @@ export interface TaskRepository {
   create(data: NewTask): Promise<Task>
   update(id: ID, patch: Partial<Omit<NewTask, 'projectId'>>): Promise<Task>
   /**
+   * Replaces the checklist with `change(current checklist)`, atomically: parallel calls for one
+   * task run one after another, each on the list the previous one saved. If `change` throws,
+   * nothing is saved and the error propagates.
+   */
+  updateChecklist(id: ID, change: (items: ChecklistItem[]) => ChecklistItem[]): Promise<Task>
+  /**
    * Atomically clears the task's recurrence. True only for the one caller that cleared it,
    * so concurrent completions create a single next occurrence.
    */

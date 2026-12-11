@@ -1,6 +1,10 @@
+import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Payload } from 'payload'
 
 import type { User } from '@/payload-types'
+
+import { sql } from '@payloadcms/db-postgres'
+import { NotFoundError } from '@/domain/shared/errors'
 
 /** Every repository call runs as the signed-in user with access control enforced. */
 export interface RepositoryScope {
@@ -9,6 +13,39 @@ export interface RepositoryScope {
 }
 
 export const asUser = ({ user }: RepositoryScope) => ({ user, overrideAccess: false, depth: 0 }) as const
+
+/** Local API options that run as the user inside a transaction. */
+export type InTransaction = () => ReturnType<typeof asUser> & { req: { transactionID: number | string } }
+
+/**
+ * Runs `work` in a transaction that first locks the row. Payload's update rewrites every column
+ * from values it read just before (an upsert of the whole row), so two updates of one row that
+ * interleave undo each other's changes. With the lock, a second update waits here, and Payload's
+ * read inside `work` sees what the first one saved. Raw SQL, so it filters on `owner_id` itself.
+ */
+export const withRowLock = async <T>(
+  scope: RepositoryScope,
+  table: 'tasks' | 'notes',
+  id: string,
+  work: (inTransaction: InTransaction) => Promise<T>,
+): Promise<T> => {
+  const adapter = scope.payload.db as unknown as PostgresAdapter
+  const transactionID = await adapter.beginTransaction()
+  if (transactionID === null) throw new Error('Postgres transactions are disabled')
+  try {
+    const { rows } = await adapter.sessions[transactionID].db.execute(sql`
+      SELECT id FROM ${sql.identifier(table)} WHERE id = ${toDbId(id)} AND owner_id = ${scope.user.id} FOR UPDATE
+    `)
+    if (rows.length === 0) throw new NotFoundError(table === 'tasks' ? 'Task' : 'Note', id)
+    // A fresh object per call: Payload writes the user onto the `req` it is given.
+    const result = await work(() => ({ ...asUser(scope), req: { transactionID } }))
+    await adapter.commitTransaction(transactionID)
+    return result
+  } catch (error) {
+    await adapter.rollbackTransaction(transactionID)
+    throw error
+  }
+}
 
 /** Postgres ids are serial integers; the domain treats ids as opaque strings. */
 export const toDbId = (id: string): number => {
