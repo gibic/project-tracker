@@ -51,12 +51,12 @@ export const setProjectArchived = async (ctx: AppContext, id: ID, archived: bool
   return ctx.projects.update(id, { status: archived ? 'archived' : 'active' })
 }
 
-/** Deletes the project and its tasks, and detaches notes that referenced either. Notes are kept. */
+/**
+ * Deletes the project and its tasks. Notes are kept; the repositories drop references to deleted
+ * projects and tasks from them (in Postgres, the note relationship rows cascade).
+ */
 export const deleteProject = async (ctx: AppContext, id: ID): Promise<void> => {
   await requireProject(ctx, id)
-  const tasks = await ctx.tasks.listSummaries({ projectId: id })
-  await ctx.notes.unlinkTasks(tasks.map((t) => t.id))
-  await ctx.notes.unlinkProject(id)
   await ctx.tasks.deleteByProject(id)
   await ctx.projects.delete(id)
 }

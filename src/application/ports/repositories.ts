@@ -116,9 +116,6 @@ export interface NoteRepository {
   create(data: NewNote): Promise<Note>
   update(id: ID, patch: Partial<NewNote>): Promise<Note>
   delete(id: ID): Promise<void>
-  /** Removes a project or task id from every note that references it. */
-  unlinkProject(projectId: ID): Promise<void>
-  unlinkTasks(taskIds: ID[]): Promise<void>
 }
 
 export interface SearchQuery {

@@ -9,6 +9,7 @@ import { createProject, deleteProject, getProjectBoard, listProjects } from '@/a
 import {
   addChecklistItem,
   createTask,
+  deleteTask,
   moveChecklistItem,
   moveTask,
   updateChecklistItem,
@@ -242,6 +243,32 @@ describe('Payload repositories', () => {
 
     await deleteProject(alice, project.id)
     expect((await getNote(alice, source.id)).note.projectIds).toEqual([])
+  })
+
+  // No code detaches notes: the `notes_rels` foreign keys cascade on delete.
+  it('drops deleted tasks and projects from notes and keeps the notes', async () => {
+    const project = await createProject(alice, { name: 'Cascade' })
+    const [kept, gone, inProject] = await Promise.all(
+      ['Kept', 'Gone', 'In project'].map((title) => createTask(alice, { projectId: project.id, title })),
+    )
+    const other = await createProject(alice, { name: 'Other' })
+    const otherTask = await createTask(alice, { projectId: other.id, title: 'Elsewhere' })
+    const note = await createNote(alice, {
+      title: `Cascade ${suffix}`,
+      body: 'body stays',
+      projectIds: [project.id, other.id],
+      taskIds: [kept.id, gone.id, inProject.id, otherTask.id],
+    })
+
+    await deleteTask(alice, gone.id)
+    expect((await getNote(alice, note.id)).note.taskIds.sort()).toEqual([kept.id, inProject.id, otherTask.id].sort())
+
+    await deleteProject(alice, project.id)
+    expect((await getNote(alice, note.id)).note).toMatchObject({
+      body: 'body stays',
+      projectIds: [other.id],
+      taskIds: [otherTask.id],
+    })
   })
 
   it('saves fenced code blocks with any language tag', async () => {

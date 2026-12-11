@@ -212,7 +212,6 @@ export const duplicateTask = async (ctx: AppContext, id: ID): Promise<Task> => {
 
 export const deleteTask = async (ctx: AppContext, id: ID): Promise<void> => {
   await requireEditableTask(ctx, id)
-  await ctx.notes.unlinkTasks([id])
   await ctx.tasks.delete(id)
 }
 

@@ -70,24 +70,6 @@ export const createPayloadNoteRepository = (scope: RepositoryScope): NoteReposit
     }
   }
 
-  /** Rewrites a relationship list on every note matching `where`, dropping `ids`. */
-  const removeReferences = async (field: 'projects' | 'tasks', ids: number[]) => {
-    if (ids.length === 0) return
-    const { docs } = await payload.find({
-      collection: 'notes',
-      where: { [field]: { in: ids } },
-      select: { [field]: true },
-      pagination: false,
-      ...asUser(scope),
-    })
-    for (const doc of docs) {
-      const remaining = ((doc as Pick<NoteDoc, typeof field>)[field] ?? [])
-        .map((v) => Number(fromDbId(v)))
-        .filter((id) => !ids.includes(id))
-      await payload.update({ collection: 'notes', id: doc.id, data: { [field]: remaining }, ...asUser(scope) })
-    }
-  }
-
   return {
     async list(filter = {}) {
       if (filter.taskIds?.length === 0 || filter.ids?.length === 0) return []
@@ -153,9 +135,5 @@ export const createPayloadNoteRepository = (scope: RepositoryScope): NoteReposit
     async delete(id) {
       await payload.delete({ collection: 'notes', id: toDbId(id), ...asUser(scope) })
     },
-
-    unlinkProject: (projectId) => removeReferences('projects', [toDbId(projectId)]),
-
-    unlinkTasks: (taskIds) => removeReferences('tasks', taskIds.map(toDbId)),
   }
 }

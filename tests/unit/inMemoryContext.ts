@@ -27,6 +27,10 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
   const projects = new Map<string, Project>()
   const tasks = new Map<string, Task>()
   const notes = new Map<string, Note>()
+  // Like the `notes_rels` foreign keys (ON DELETE CASCADE): deleting a task drops it from notes.
+  const dropTaskFromNotes = (taskId: string) => {
+    for (const note of notes.values()) note.taskIds = note.taskIds.filter((t) => t !== taskId)
+  }
 
   const projectRepo: ProjectRepository = {
     async list(filter = {}) {
@@ -49,6 +53,7 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
     },
     async delete(id) {
       projects.delete(id)
+      for (const note of notes.values()) note.projectIds = note.projectIds.filter((p) => p !== id)
     },
   }
 
@@ -131,9 +136,14 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
     },
     async delete(id) {
       tasks.delete(id)
+      dropTaskFromNotes(id)
     },
     async deleteByProject(projectId) {
-      for (const task of [...tasks.values()]) if (task.projectId === projectId) tasks.delete(task.id)
+      for (const task of [...tasks.values()]) {
+        if (task.projectId !== projectId) continue
+        tasks.delete(task.id)
+        dropTaskFromNotes(task.id)
+      }
     },
   }
 
@@ -176,12 +186,6 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
     },
     async delete(id) {
       notes.delete(id)
-    },
-    async unlinkProject(projectId) {
-      for (const note of notes.values()) note.projectIds = note.projectIds.filter((id) => id !== projectId)
-    },
-    async unlinkTasks(taskIds) {
-      for (const note of notes.values()) note.taskIds = note.taskIds.filter((id) => !taskIds.includes(id))
     },
   }
 
