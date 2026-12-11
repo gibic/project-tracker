@@ -63,7 +63,11 @@ test.describe('Workspace', () => {
 
     // Full-text hit on a task opens it on its project board.
     await page.goto(`${baseURL}/notes`)
-    await page.keyboard.press('ControlOrMeta+k')
+    // A key press before hydration finds no shortcut listener yet; press again only while still closed.
+    await expect(async () => {
+      if (!(await palette.isVisible())) await page.keyboard.press('ControlOrMeta+k')
+      await expect(palette).toBeVisible({ timeout: 1000 })
+    }).toPass()
     await palette.getByRole('combobox').fill('shi')
     await palette.getByRole('option', { name: /Ship it/ }).click()
     await expect(page.getByRole('heading', { name: projectName })).toBeVisible()
