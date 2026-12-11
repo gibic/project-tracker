@@ -20,6 +20,7 @@ import {
   validateRedirectUri,
 } from '@/domain/oauth/oauth'
 import { readClientCredentials } from '@/features/oauth/http'
+import { safeNextPath } from '@/features/oauth/params'
 import { nodeOAuthCrypto } from '@/infrastructure/oauth/crypto'
 
 const createInMemoryOAuth = () => {
@@ -134,6 +135,16 @@ describe('client credentials', () => {
   it('decodes form-encoded Basic parts and keeps malformed ones as sent', () => {
     expect(readClientCredentials(basic('ptc_a:p%2Bs'), {})).toEqual({ clientId: 'ptc_a', clientSecret: 'p+s' })
     expect(readClientCredentials(basic('ptc_a:100%'), {})).toEqual({ clientId: 'ptc_a', clientSecret: '100%' })
+  })
+})
+
+describe('post-login redirect', () => {
+  it('keeps same-origin paths and refuses anything a browser would send elsewhere', () => {
+    expect(safeNextPath('/oauth/authorize?client_id=a&state=b')).toBe('/oauth/authorize?client_id=a&state=b')
+    expect(safeNextPath('/notes/1#top')).toBe('/notes/1#top')
+    for (const value of ['//evil.com', '/\\evil.com', '/\t/evil.com', '/\n/evil.com', 'https://evil.com', '', undefined]) {
+      expect(safeNextPath(value)).toBe('/')
+    }
   })
 })
 

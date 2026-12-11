@@ -23,8 +23,12 @@ export const pickAuthorizeParams = (read: (key: string) => unknown): OAuthParams
 export const authorizePath = (params: OAuthParams): string =>
   `/oauth/authorize?${new URLSearchParams(params as Record<string, string>).toString()}`
 
-/** Only same-origin paths may be used as a post-login destination (no open redirects). */
-export const safeNextPath = (value: unknown): string =>
-  typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\')
-    ? value
-    : '/'
+/**
+ * Only same-origin paths may be used as a post-login destination (no open redirects). Parsed the
+ * way a browser does, so `//host`, `/\host` and `/<tab>/host` (browsers drop tabs and newlines) are refused.
+ */
+export const safeNextPath = (value: unknown): string => {
+  if (typeof value !== 'string' || !value.startsWith('/')) return '/'
+  const url = new URL(value, 'http://same.origin')
+  return url.origin === 'http://same.origin' ? url.pathname + url.search + url.hash : '/'
+}
