@@ -1,9 +1,10 @@
-import type { Where } from 'payload'
+import { ValidationError as PayloadValidationError, type Where } from 'payload'
 
 import type { NewNote, NoteFilter, NoteRepository } from '@/application/ports/repositories'
 import type { Note, NoteSummary } from '@/domain/notes/note'
 import type { Note as NoteDoc } from '@/payload-types'
 
+import { duplicateTitleError } from '@/domain/notes/note'
 import { lexicalToMarkdown, markdownToLexical, type LexicalState } from '../richText'
 import { asUser, fromDbId, isNotFound, toDbId, withRowLock, type RepositoryScope } from './shared'
 
@@ -16,6 +17,18 @@ const summarySelect = {
   createdAt: true,
   updatedAt: true,
 } as const
+
+/*
+ * The use case checks that a title is free, but two saves can both pass that check before either
+ * writes. The (owner, titleKey) unique index then rejects the second, and Payload reports it as its
+ * own ValidationError on the `title_key` column. This turns it into the domain error with the
+ * same message as the check, instead of an unexpected error.
+ */
+const rethrowDuplicateTitle = (error: unknown, title: string | undefined): never => {
+  const onTitleKey =
+    error instanceof PayloadValidationError && error.data.errors.some((e) => /title_?key/i.test(e.path ?? ''))
+  throw onTitleKey && title ? duplicateTitleError(title) : error
+}
 
 const toSummary = (doc: Omit<NoteDoc, 'content'>): NoteSummary => ({
   id: fromDbId(doc.id),
@@ -117,11 +130,13 @@ export const createPayloadNoteRepository = (scope: RepositoryScope): NoteReposit
     },
 
     async create(data) {
-      const doc = await payload.create({
-        collection: 'notes',
-        data: { ...(await toData(data)), title: data.title, owner: scope.user.id },
-        ...asUser(scope),
-      })
+      const doc = await payload
+        .create({
+          collection: 'notes',
+          data: { ...(await toData(data)), title: data.title, owner: scope.user.id },
+          ...asUser(scope),
+        })
+        .catch((error) => rethrowDuplicateTitle(error, data.title))
       return toNote(doc)
     },
 
@@ -131,7 +146,7 @@ export const createPayloadNoteRepository = (scope: RepositoryScope): NoteReposit
       const data = await toData(patch)
       const doc = await withRowLock(scope, 'notes', id, (inTransaction) =>
         payload.update({ collection: 'notes', id: toDbId(id), data, ...inTransaction() }),
-      )
+      ).catch((error) => rethrowDuplicateTitle(error, patch.title))
       return toNote(doc)
     },
 

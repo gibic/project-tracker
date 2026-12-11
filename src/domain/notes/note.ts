@@ -85,4 +85,8 @@ export const extractWikiLinks = (body: string): string[] => {
 /** Case-insensitive identity of a title. Titles are unique per user by this key. */
 export const titleKey = (title: string): string => title.trim().replace(/\s+/g, ' ').toLowerCase()
 
+/** Raised when another note of the user already has this title (by `titleKey`). */
+export const duplicateTitleError = (title: string): ValidationError =>
+  new ValidationError(`Another note is already titled "${title}"`, 'title')
+
 export const deriveLinkKeys = (body: string): string[] => extractWikiLinks(body).map(titleKey)

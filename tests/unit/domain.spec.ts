@@ -67,6 +67,19 @@ describe('tasks', () => {
     expect(() => validateTaskInput({ title: 'x', dueDate: 'soon' })).toThrow(/dueDate/)
   })
 
+  it('accepts only real calendar days as due-date text', () => {
+    // A time or offset would store another day (here Dec 10 17:00 UTC), so it is refused.
+    expect(() => validateTaskInput({ title: 'x', dueDate: '2026-12-11T00:00:00+07:00' })).toThrow(/YYYY-MM-DD/)
+    expect(() => validateTaskInput({ title: 'x', dueDate: '12/11/2026' })).toThrow(/YYYY-MM-DD/)
+    // Days that do not exist must not roll over into the next month.
+    expect(() => validateTaskInput({ title: 'x', dueDate: '2026-02-30' })).toThrow(/dueDate/)
+    expect(() => validateTaskInput({ title: 'x', dueDate: '2026-02-29' })).toThrow(/dueDate/)
+    expect(validateTaskInput({ title: 'x', dueDate: '2028-02-29' }).dueDate?.toISOString()).toBe('2028-02-29T12:00:00.000Z')
+    // Stored values come back as dates and are kept as they are.
+    const stored = new Date('2026-10-25T12:00:00.000Z')
+    expect(validateTaskInput({ title: 'x', dueDate: stored }).dueDate).toEqual(stored)
+  })
+
   it('sets completedAt when entering done and clears it when leaving', () => {
     const done = applyStatusChange(task(), 'done', now)
     expect(done).toEqual({ status: 'done', completedAt: now })

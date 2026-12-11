@@ -4,8 +4,8 @@ import type { Project } from '@/domain/projects/project'
 import type { ID } from '@/domain/shared/types'
 import type { Task, TaskSummary } from '@/domain/tasks/task'
 
-import { deriveLinkKeys, extractWikiLinks, titleKey, validateNoteInput } from '@/domain/notes/note'
-import { NotFoundError, ValidationError } from '@/domain/shared/errors'
+import { deriveLinkKeys, duplicateTitleError, extractWikiLinks, titleKey, validateNoteInput } from '@/domain/notes/note'
+import { NotFoundError } from '@/domain/shared/errors'
 import { definedFields, givenFields } from '@/domain/shared/validation'
 
 const requireNote = async (ctx: AppContext, id: ID): Promise<Note> => {
@@ -17,7 +17,7 @@ const requireNote = async (ctx: AppContext, id: ID): Promise<Note> => {
 /** Titles are unique per user, because `[[Title]]` links resolve by title. */
 const assertTitleIsFree = async (ctx: AppContext, title: string, selfId?: ID): Promise<void> => {
   const clash = (await ctx.notes.findByTitleKeys([titleKey(title)])).find((n) => n.id !== selfId)
-  if (clash) throw new ValidationError(`Another note is already titled "${clash.title}"`, 'title')
+  if (clash) throw duplicateTitleError(clash.title)
 }
 
 /** Keeps only project/task ids the current user can see, so a note never points at foreign data. */

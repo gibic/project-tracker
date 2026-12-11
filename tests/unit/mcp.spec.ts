@@ -123,4 +123,12 @@ describe('mcp server', () => {
     expect(result).toMatchObject({ isError: true, text: expect.stringMatching(/archived/) })
     expect(await call('get_note', { noteId: '404' })).toMatchObject({ isError: true, text: 'Note 404 was not found' })
   })
+
+  it('tells agents to send due dates without a time', async () => {
+    const { call, store } = setup()
+    const project = (await call('create_project', { name: 'Dates' })).data
+    const result = await call('create_task', { projectId: project.id, title: 'Late', dueDate: '2026-12-11T00:00:00+07:00' })
+    expect(result).toMatchObject({ isError: true, text: expect.stringMatching(/YYYY-MM-DD/) })
+    expect(store.tasks.size).toBe(0)
+  })
 })

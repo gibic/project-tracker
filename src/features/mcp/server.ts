@@ -49,7 +49,10 @@ const id = (entity: string) => z.string().min(1).describe(`${entity} id`)
 const projectColor = z.enum(PROJECT_COLORS)
 const taskStatus = z.enum(TASK_STATUSES)
 const taskPriority = z.enum(TASK_PRIORITIES)
-const dueDate = z.string().describe('Calendar day as YYYY-MM-DD')
+const dueDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a calendar day as YYYY-MM-DD, without a time')
+  .describe('Calendar day as YYYY-MM-DD')
 const recurrence = z
   .enum(TASK_RECURRENCES)
   .describe('Repeat schedule. Completing the task creates the next occurrence in todo with the next due date')

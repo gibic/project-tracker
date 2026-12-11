@@ -51,18 +51,26 @@ export interface TaskInput {
 }
 
 /**
- * Due dates are calendar days. A bare `YYYY-MM-DD` is pinned to 12:00 UTC so the
- * same day is shown in every timezone from UTC-12 to UTC+12.
+ * Due dates are calendar days. Text must be a bare `YYYY-MM-DD`, pinned to 12:00 UTC so the
+ * same day is shown in every timezone from UTC-12 to UTC+12. Text with a time or offset is
+ * refused: it would be stored as that instant, whose UTC day can be the day before or after.
+ * `Date` values are stored due dates coming back (e.g. on a partial update) and are kept.
  */
 const parseDueDate = (value: unknown): Date | null => {
   if (value === null || value === undefined || value === '') return null
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) throw new ValidationError('dueDate is not a valid date', 'dueDate')
+    return value
+  }
   const text = String(value)
-  const date =
-    value instanceof Date
-      ? value
-      : new Date(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T12:00:00.000Z` : text)
-  if (Number.isNaN(date.getTime()))
-    throw new ValidationError('dueDate is not a valid date', 'dueDate')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    throw new ValidationError('dueDate must be a calendar day as YYYY-MM-DD', 'dueDate')
+  }
+  const date = new Date(`${text}T12:00:00.000Z`)
+  // `Date` rolls impossible days over (2026-02-30 becomes March 2), so the day must survive the round trip.
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) {
+    throw new ValidationError(`dueDate ${text} is not a valid date`, 'dueDate')
+  }
   return date
 }
 

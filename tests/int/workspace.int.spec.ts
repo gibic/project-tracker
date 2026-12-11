@@ -14,7 +14,7 @@ import {
   updateChecklistItem,
   updateTask,
 } from '@/application/tasks/useCases'
-import { NotFoundError } from '@/domain/shared/errors'
+import { NotFoundError, ValidationError } from '@/domain/shared/errors'
 import { createAppContext } from '@/infrastructure/container'
 import config from '@/payload.config'
 
@@ -196,6 +196,21 @@ describe('Payload repositories', () => {
     // Bob can neither lock nor change Alice's rows.
     await expect(bob.tasks.updateChecklist(task.id, () => [])).rejects.toThrow(NotFoundError)
     await expect(bob.notes.update(note.id, { tags: [] })).rejects.toThrow(NotFoundError)
+  })
+
+  // Both calls pass the use case's title check before either saves; the unique index stops the second.
+  it('explains a duplicate note title even when two notes are saved at once', async () => {
+    const title = `Same title ${suffix}`
+    const results = await Promise.allSettled([createNote(alice, { title }), createNote(alice, { title })])
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const failure = results.find((r) => r.status === 'rejected')!.reason
+    expect(failure).toBeInstanceOf(ValidationError)
+    expect(failure).toMatchObject({ message: `Another note is already titled "${title}"`, field: 'title' })
+
+    // Renaming onto a taken title goes through the same index, so it gets the same message.
+    const other = await createNote(alice, { title: `Other ${suffix}` })
+    await expect(alice.notes.update(other.id, { title })).rejects.toThrow(`Another note is already titled "${title}"`)
   })
 
   it('round-trips markdown through Lexical and resolves links', async () => {
