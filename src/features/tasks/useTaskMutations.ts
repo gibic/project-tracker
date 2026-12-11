@@ -1,5 +1,6 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useTransition } from 'react'
 
 import type { ID } from '@/domain/shared/types'
@@ -42,18 +43,28 @@ const randomUUID = (): string => {
 }
 
 /**
- * Bridges board UI and server actions: optimistic store update first,
- * server call second, rollback on failure. Server revalidation then syncs the store.
+ * Bridges board UI and server actions: optimistic store update first, server call second.
+ * Server revalidation then syncs the store; on failure the server's copy is reloaded instead.
  */
 export function useTaskMutations() {
   const store = useBoardStoreApi()
+  const router = useRouter()
   const [pending, startTransition] = useTransition()
 
   const fail = (error: string) => store.getState().setError(error)
 
+  /**
+   * Undoes a failed optimistic change by reloading the board from the server. Restoring a snapshot
+   * taken before the change would also undo later changes that did save.
+   */
+  const rollback = (error: string) => {
+    fail(error)
+    router.refresh()
+  }
+
   /** `beforeId`/`afterId` are the visible neighbours above/below the drop point. */
   const move = (taskId: ID, status: TaskStatus, beforeId: ID | null, afterId: ID | null) => {
-    const { tasks, applyMove, restore, setError } = store.getState()
+    const { tasks, applyMove, setError } = store.getState()
     const byId = (id: ID | null) => (id ? tasks.find((t) => t.id === id) : undefined)
     const lastInColumn = tasks
       .filter((t) => t.status === status && t.id !== taskId)
@@ -64,15 +75,11 @@ export function useTaskMutations() {
         ? positionBetween(byId(beforeId)?.position, byId(afterId)?.position)
         : positionBetween(lastInColumn?.position, null)
 
-    const snapshot = tasks
     setError(null)
     applyMove(taskId, status, position, new Date())
     startTransition(async () => {
       const result = await moveTaskAction({ taskId, status, beforeId, afterId })
-      if (!result.ok) {
-        restore(snapshot)
-        fail(result.error)
-      }
+      if (!result.ok) rollback(result.error)
     })
   }
 
@@ -105,16 +112,11 @@ export function useTaskMutations() {
   }
 
   const remove = (id: ID, onDone?: () => void) => {
-    const { tasks, removeTask, restore } = store.getState()
-    const snapshot = tasks
-    removeTask(id)
+    store.getState().removeTask(id)
     onDone?.()
     startTransition(async () => {
       const result = await deleteTaskAction(id)
-      if (!result.ok) {
-        restore(snapshot)
-        fail(result.error)
-      }
+      if (!result.ok) rollback(result.error)
     })
   }
 
@@ -141,10 +143,7 @@ export function useTaskMutations() {
     setChecklist(taskId, next)
     startTransition(async () => {
       const result = await persist()
-      if (!result.ok) {
-        store.getState().setChecklist(taskId, task.checklist)
-        fail(result.error)
-      }
+      if (!result.ok) rollback(result.error)
     })
   }
 

@@ -50,7 +50,6 @@ export interface BoardActions {
   /** Optimistic checklist change; the server's result replaces it. */
   setChecklist: (taskId: ID, checklist: ChecklistItem[]) => void
   removeTask: (id: ID) => void
-  restore: (tasks: Task[]) => void
   setError: (error: string | null) => void
 }
 
@@ -90,7 +89,6 @@ export const createBoardStore = (projectId: ID, projectColor: ProjectColor, task
     setChecklist: (taskId, checklist) =>
       set((s) => ({ tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, checklist } : t)) })),
     removeTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
-    restore: (tasks) => set({ tasks }),
     setError: (error) => set({ error }),
   }))
 
