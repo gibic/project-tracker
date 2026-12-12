@@ -22,8 +22,12 @@ export const isValidSignature = (secret: string, rawBody: Uint8Array | string, h
 /** What GitHub sends in `X-Hub-Signature-256`. Anything else is refused without reading the body. */
 export const SIGNATURE_FORMAT = /^sha256=[0-9a-f]{64}$/
 
-/** GitHub caps webhook payloads at 25 MB. */
-export const MAX_BODY_BYTES = 25 * 1024 * 1024
+/**
+ * Largest body read before the signature can be checked. GitHub allows 25 MB per payload, but a
+ * pull_request payload is far smaller (the description alone is capped at 65,536 characters), and
+ * this is what an unauthenticated caller can make the server hold per request.
+ */
+export const MAX_BODY_BYTES = 2 * 1024 * 1024
 
 /**
  * Reads the body, giving up as soon as it passes `max` bytes, so a request without (or lying about)

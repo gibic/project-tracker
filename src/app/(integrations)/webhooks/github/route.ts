@@ -29,10 +29,10 @@ export const POST = async (request: Request): Promise<Response> => {
   if (!signature || !SIGNATURE_FORMAT.test(signature)) {
     return Response.json({ error: 'invalid signature' }, { status: 401 })
   }
-  // GitHub always sends Content-Length; the read below enforces the limit whatever the header says.
+  // A declared size over the limit is refused up front; the read below enforces it whatever the header says.
   const declared = Number(request.headers.get('content-length'))
   if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
-    return Response.json({ error: 'body too large or without Content-Length' }, { status: 413 })
+    return Response.json({ error: 'body too large' }, { status: 413 })
   }
   const body = await readBodyWithin(request)
   if (!body) return Response.json({ error: 'body too large' }, { status: 413 })

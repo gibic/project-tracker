@@ -6,6 +6,7 @@ import type { AppContext } from '@/application/context'
 import type { User } from '@/payload-types'
 
 import { POST } from '@/app/(integrations)/webhooks/github/route'
+import { MAX_BODY_BYTES } from '@/features/github/webhook'
 import { createProject } from '@/application/projects/useCases'
 import { createTask, moveTask, updateTask } from '@/application/tasks/useCases'
 import { createAppContext } from '@/infrastructure/container'
@@ -120,6 +121,29 @@ describe('GitHub webhook route', () => {
     ])
   })
 
+  it('answers 500 when a task fails unexpectedly, after handling the others', async () => {
+    const project = await createProject(owner, { name: 'API 3', repo: 'gibic/laci-api' })
+    const broken = await createTask(owner, { projectId: project.id, title: 'Broken' })
+    const fine = await createTask(owner, { projectId: project.id, title: 'Fine' })
+    // A value the admin would refuse, written straight to the database: Payload's own validation
+    // then fails on the next save, which is not a domain error.
+    const { pool } = payload.db as unknown as { pool: { query: (sql: string, values: unknown[]) => Promise<unknown> } }
+    await pool.query('UPDATE tasks SET acceptance_criteria = $1 WHERE id = $2', ['x'.repeat(5001), Number(broken.id)])
+
+    const error = console.error
+    console.error = () => {}
+    try {
+      const response = await deliver('pull_request', pullRequest([broken.id, fine.id]))
+      expect(response.status).toBe(500)
+      expect((await response.json()).tasks).toEqual([
+        { taskId: broken.id, result: 'failed', reason: expect.stringMatching(/redeliver/) },
+        { taskId: fine.id, result: 'linked', state: 'open' },
+      ])
+    } finally {
+      console.error = error
+    }
+  })
+
   it("never touches another user's task", async () => {
     const theirs = await createProject(other, { name: 'Theirs', repo: 'gibic/laci-api' })
     const task = await createTask(other, { projectId: theirs.id, title: 'Private' })
@@ -140,6 +164,38 @@ describe('GitHub webhook route', () => {
       headers: { 'x-github-event': 'pull_request', 'x-hub-signature-256': `sha256=${'0'.repeat(64)}`, 'content-length': String(26 * 1024 * 1024) },
     })
     expect((await POST(huge)).status).toBe(413)
+
+    // A chunked body without Content-Length is cut off at the limit instead of read in full.
+    const chunk = new Uint8Array(64 * 1024)
+    let sent = 0
+    const endless = new Request('http://localhost/webhooks/github', {
+      method: 'POST',
+      headers: { 'x-github-event': 'pull_request', 'x-hub-signature-256': `sha256=${'0'.repeat(64)}` },
+      body: new ReadableStream({
+        pull(controller) {
+          sent += chunk.byteLength
+          controller.enqueue(chunk)
+        },
+      }),
+      // @ts-expect-error Node needs this for a streamed body; not in the DOM types.
+      duplex: 'half',
+    })
+    expect((await POST(endless)).status).toBe(413)
+    expect(sent).toBeLessThanOrEqual(MAX_BODY_BYTES + 2 * chunk.byteLength)
+
+    // A malformed signature is refused without touching the body.
+    const untouched = new Request('http://localhost/webhooks/github', {
+      method: 'POST',
+      headers: { 'x-github-event': 'pull_request', 'x-hub-signature-256': 'sha256=not-hex' },
+      body: new ReadableStream({
+        pull() {
+          throw new Error('body was read')
+        },
+      }),
+      // @ts-expect-error Node needs this for a streamed body; not in the DOM types.
+      duplex: 'half',
+    })
+    expect((await POST(untouched)).status).toBe(401)
     expect((await deliver('ping', { zen: 'hi' })).status).toBe(200)
     expect((await deliver('issues', { action: 'opened' })).status).toBe(202)
     delete process.env.GITHUB_WEBHOOK_SECRET

@@ -92,7 +92,8 @@ const linkState = (event: PullRequestEvent): PullRequestState =>
  * edited description, say) and merges into other branches (stacked pull requests) only refresh the
  * link, so adding a reference after the merge cannot finish a task.
  * Each task is handled on its own: a failure is reported for that task and the others go on.
- * Repeating a delivery is safe: links are replaced by repo and number, and done tasks stay as they are.
+ * Repeating a delivery does not duplicate links or touch done tasks, and a merged link never goes back
+ * to open. Redelivering a merge does finish again any referenced task that was reopened since.
  */
 export const applyPullRequestEvent = async (
   ctx: AppContext,
@@ -123,7 +124,7 @@ export const applyPullRequestEvent = async (
       outcomes.push(await applyToTask(ctx, taskId, event.repo, link, justMerged))
     } catch (error) {
       console.error('[github-webhook] task', taskId, error)
-      outcomes.push({ taskId, result: 'failed', reason: 'unexpected error; see the server log, then redeliver' })
+      outcomes.push({ taskId, result: 'failed', reason: 'unexpected error; see the server log, then redeliver this delivery if it is the latest for this pull request' })
     }
   }
   return outcomes

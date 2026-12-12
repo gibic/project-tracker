@@ -56,8 +56,14 @@ export const repoMatches = (projectRepo: string, fullName: string): boolean => {
   return project !== null && project === fullName.trim().toLowerCase()
 }
 
-/** Adds the link, or replaces the one with the same repo and number. Keeps the newest `MAX_PULL_REQUESTS`. */
+/**
+ * Adds the link, or replaces the one with the same repo and number. Keeps the newest `MAX_PULL_REQUESTS`.
+ * A merged pull request stays merged: GitHub never un-merges one, so an event saying otherwise is an
+ * older delivery (a manual redelivery, say) and is ignored for that link.
+ */
 export const upsertPullRequest = (links: PullRequestLink[], link: PullRequestLink): PullRequestLink[] => {
+  const existing = links.find((l) => l.repo === link.repo && l.number === link.number)
+  if (existing?.state === 'merged' && link.state !== 'merged') return links
   const others = links.filter((l) => !(l.repo === link.repo && l.number === link.number))
   const index = links.findIndex((l) => l.repo === link.repo && l.number === link.number)
   const next = index === -1 ? [...others, link] : [...others.slice(0, index), link, ...others.slice(index)]

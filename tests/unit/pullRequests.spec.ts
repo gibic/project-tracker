@@ -53,6 +53,9 @@ describe('pull request rules', () => {
       [1, 'merged'],
       [2, 'open'],
     ])
+    // An older delivery cannot un-merge a link.
+    const merged = upsertPullRequest(links, link(1, 'merged'))
+    expect(upsertPullRequest(merged, { ...link(1, 'open'), title: 'old title' })).toBe(merged)
     let full: PullRequestLink[] = []
     for (let n = 1; n <= MAX_PULL_REQUESTS + 2; n++) full = upsertPullRequest(full, link(n))
     expect(full).toHaveLength(MAX_PULL_REQUESTS)

@@ -152,7 +152,7 @@ Setup:
 2. In each GitHub repository: **Settings > Webhooks > Add webhook**. Payload URL `https://<your-domain>/webhooks/github`, content type `application/json`, the same secret, and **Let me select individual events > Pull requests**.
 3. Set the project's **Repository** to that repository (`owner/name` or its github.com URL).
 
-Each delivery's response lists what happened to every referenced task (`linked`, `completed`, `skipped` with a reason, or `failed`). Check **Recent Deliveries** on the webhook page when a task did not change. A `failed` task makes the delivery answer 500; GitHub does not retry on its own, so press **Redeliver** once the cause is fixed. Redelivering is safe: links are replaced, and done tasks stay done.
+Each delivery's response lists what happened to every referenced task (`linked`, `completed`, `skipped` with a reason, or `failed`). Check **Recent Deliveries** on the webhook page when a task did not change. A `failed` task makes the delivery answer 500; GitHub does not retry on its own, so press **Redeliver** once the cause is fixed. Redeliver only the latest delivery for that pull request: links are never duplicated and a merged link never goes back to open, but redelivering a merge finishes again any task in it that you reopened since. If a repeating task was finished but its next occurrence is missing, reopen it and finish it again. Requests over 2 MB are refused before the signature is checked; real pull request payloads are far smaller.
 
 ## Development
 
