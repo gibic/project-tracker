@@ -12,16 +12,44 @@ import type { PullRequestEvent } from '@/application/tasks/pullRequests'
  * Checks `X-Hub-Signature-256` (`sha256=<hex HMAC of the raw body>`) against the shared secret,
  * in constant time. https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries
  */
-export const isValidSignature = (secret: string, rawBody: string, header: string | null): boolean => {
-  if (!secret || !header?.startsWith('sha256=')) return false
-  const expected = Buffer.from(`sha256=${createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex')}`)
+export const isValidSignature = (secret: string, rawBody: Uint8Array | string, header: string | null): boolean => {
+  if (!secret || !header || !SIGNATURE_FORMAT.test(header)) return false
+  const expected = Buffer.from(`sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`)
   const actual = Buffer.from(header)
   return expected.length === actual.length && timingSafeEqual(expected, actual)
 }
 
+/** What GitHub sends in `X-Hub-Signature-256`. Anything else is refused without reading the body. */
+export const SIGNATURE_FORMAT = /^sha256=[0-9a-f]{64}$/
+
+/** GitHub caps webhook payloads at 25 MB. */
+export const MAX_BODY_BYTES = 25 * 1024 * 1024
+
+/**
+ * Reads the body, giving up as soon as it passes `max` bytes, so a request without (or lying about)
+ * Content-Length cannot make the server buffer an unbounded body. Null when it is too large.
+ */
+export const readBodyWithin = async (request: Request, max = MAX_BODY_BYTES): Promise<Uint8Array | null> => {
+  if (!request.body) return new Uint8Array()
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks)
+}
+
 const pullRequestPayload = z.object({
   action: z.string(),
-  repository: z.object({ full_name: z.string() }),
+  repository: z.object({ full_name: z.string(), default_branch: z.string() }),
   pull_request: z.object({
     number: z.number().int().positive(),
     title: z.string(),
@@ -29,6 +57,7 @@ const pullRequestPayload = z.object({
     state: z.enum(['open', 'closed']),
     merged: z.boolean().nullable().optional(),
     head: z.object({ ref: z.string() }),
+    base: z.object({ ref: z.string() }),
     author_association: z.string(),
   }),
 })
@@ -48,6 +77,8 @@ export const parsePullRequestEvent = (payload: unknown): PullRequestEvent | null
     title: pr.title,
     body: pr.body ?? '',
     branch: pr.head.ref,
+    baseBranch: pr.base.ref,
+    defaultBranch: repository.default_branch,
     state: pr.state,
     merged: pr.merged === true,
     authorAssociation: pr.author_association,

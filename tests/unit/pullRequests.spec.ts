@@ -13,7 +13,7 @@ import {
   upsertPullRequest,
   type PullRequestLink,
 } from '@/domain/tasks/pullRequests'
-import { isValidSignature, parsePullRequestEvent } from '@/features/github/webhook'
+import { isValidSignature, parsePullRequestEvent, readBodyWithin } from '@/features/github/webhook'
 import { createInMemoryContext } from './inMemoryContext'
 
 describe('pull request rules', () => {
@@ -73,6 +73,8 @@ describe('applyPullRequestEvent', () => {
       title: 'Add tags',
       body: `Implements tracker-task:${task.id}`,
       branch: 'feat/tags',
+      baseBranch: 'main',
+      defaultBranch: 'main',
       state: 'open',
       merged: false,
       authorAssociation: 'OWNER',
@@ -101,7 +103,7 @@ describe('applyPullRequestEvent', () => {
     expect(saved.completedAt).not.toBeNull()
     expect(saved.pullRequests).toHaveLength(1)
     expect(saved.pullRequests[0]).toMatchObject({ state: 'merged', title: 'Add tags (final)' })
-    // GitHub retries deliveries: a repeat only refreshes the link.
+    // A manual redelivery only refreshes the link.
     expect(await applyPullRequestEvent(ctx, merged)).toEqual([{ taskId: task.id, result: 'linked', state: 'merged' }])
   })
 
@@ -113,11 +115,18 @@ describe('applyPullRequestEvent', () => {
     expect(store.tasks.get(task.id)).toMatchObject({ status: 'review', pullRequests: [{ state: 'merged' }] })
   })
 
+  it('only finishes a task when the pull request is merged into the default branch', async () => {
+    const { ctx, task, event, store } = await setup()
+    const stacked = event({ action: 'closed', state: 'closed', merged: true, baseBranch: 'feat/base' })
+    expect(await applyPullRequestEvent(ctx, stacked)).toEqual([{ taskId: task.id, result: 'linked', state: 'merged' }])
+    expect(store.tasks.get(task.id)?.status).toBe('review')
+  })
+
   it('ignores pull requests from authors without write access', async () => {
     const { ctx, task, event, store } = await setup()
     for (const authorAssociation of ['CONTRIBUTOR', 'NONE', 'FIRST_TIME_CONTRIBUTOR']) {
       const outcomes = await applyPullRequestEvent(ctx, event({ action: 'closed', state: 'closed', merged: true, authorAssociation }))
-      expect(outcomes).toEqual([{ taskId: task.id, result: 'skipped', reason: expect.stringMatching(/write access/) }])
+      expect(outcomes).toEqual([{ taskId: task.id, result: 'skipped', reason: expect.stringMatching(/not the owner/) }])
     }
     expect(store.tasks.get(task.id)).toMatchObject({ status: 'review', pullRequests: [] })
   })
@@ -125,13 +134,14 @@ describe('applyPullRequestEvent', () => {
   it('reports an unexpected failure on one task and goes on with the others', async () => {
     const { ctx, project, task, event } = await setup()
     const second = await createTask(ctx, { projectId: project.id, title: 'Second' })
+    // The lookup itself failing counts too, not just the update.
     const failing = {
       ...ctx,
       tasks: {
         ...ctx.tasks,
-        updatePullRequests: async (id: string, change: Parameters<typeof ctx.tasks.updatePullRequests>[1]) => {
+        findById: async (id: string) => {
           if (id === task.id) throw new Error('database went away')
-          return ctx.tasks.updatePullRequests(id, change)
+          return ctx.tasks.findById(id)
         },
       },
     }
@@ -140,7 +150,7 @@ describe('applyPullRequestEvent', () => {
     try {
       const outcomes = await applyPullRequestEvent(failing, event({ body: `tracker-task:${task.id} tracker-task:${second.id}` }))
       expect(outcomes).toEqual([
-        { taskId: task.id, result: 'skipped', reason: 'unexpected error; see the server log' },
+        { taskId: task.id, result: 'failed', reason: expect.stringMatching(/redeliver/) },
         { taskId: second.id, result: 'linked', state: 'open' },
       ])
     } finally {
@@ -194,6 +204,8 @@ describe('GitHub webhook plumbing', () => {
   it('accepts only the signature made with the shared secret', () => {
     const body = '{"zen":"Keep it logically awesome."}'
     expect(isValidSignature('s3cret', body, sign('s3cret', body))).toBe(true)
+    expect(isValidSignature('s3cret', new TextEncoder().encode(body), sign('s3cret', body))).toBe(true)
+    expect(isValidSignature('s3cret', body, sign('s3cret', body).toUpperCase())).toBe(false)
     expect(isValidSignature('s3cret', body, sign('other', body))).toBe(false)
     expect(isValidSignature('s3cret', `${body} `, sign('s3cret', body))).toBe(false)
     expect(isValidSignature('s3cret', body, null)).toBe(false)
@@ -204,7 +216,7 @@ describe('GitHub webhook plumbing', () => {
   it('parses a pull_request payload and rejects other shapes', () => {
     const event = parsePullRequestEvent({
       action: 'closed',
-      repository: { full_name: 'gibic/laci-api' },
+      repository: { full_name: 'gibic/laci-api', default_branch: 'main' },
       pull_request: {
         number: 12,
         html_url: 'javascript:alert(1)',
@@ -213,6 +225,7 @@ describe('GitHub webhook plumbing', () => {
         state: 'closed',
         merged: true,
         head: { ref: 'feat/tags' },
+        base: { ref: 'main' },
         author_association: 'OWNER',
       },
     })
@@ -224,12 +237,43 @@ describe('GitHub webhook plumbing', () => {
       title: 'Add tags',
       body: '',
       branch: 'feat/tags',
+      baseBranch: 'main',
+      defaultBranch: 'main',
       state: 'closed',
       merged: true,
       authorAssociation: 'OWNER',
     })
     expect(parsePullRequestEvent({ zen: 'hi' })).toBeNull()
-    const weirdRepo = { action: 'opened', repository: { full_name: 'a/b"><script>' }, pull_request: {} }
-    expect(parsePullRequestEvent(weirdRepo)).toBeNull()
+    const valid = {
+      action: 'opened',
+      repository: { full_name: 'a/b', default_branch: 'main' },
+      pull_request: {
+        number: 1,
+        title: 't',
+        state: 'open',
+        head: { ref: 'x' },
+        base: { ref: 'main' },
+        author_association: 'OWNER',
+      },
+    }
+    expect(parsePullRequestEvent(valid)).not.toBeNull()
+    expect(parsePullRequestEvent({ ...valid, repository: { full_name: 'a/b"><script>', default_branch: 'main' } })).toBeNull()
+  })
+
+  it('stops reading a body as soon as it passes the limit', async () => {
+    const stream = (chunks: number) =>
+      new Request('http://localhost/', {
+        method: 'POST',
+        body: new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < chunks; i++) controller.enqueue(new Uint8Array(10))
+            controller.close()
+          },
+        }),
+        // @ts-expect-error Node needs this for a streamed body; not in the DOM types.
+        duplex: 'half',
+      })
+    expect((await readBodyWithin(stream(3), 30))?.byteLength).toBe(30)
+    expect(await readBodyWithin(stream(4), 30)).toBeNull()
   })
 })

@@ -142,9 +142,9 @@ Tokens are stored only as SHA-256 hashes in the `oauth-grants` collection. To re
 `POST /webhooks/github` keeps tasks in step with their pull requests:
 
 - A pull request that mentions `tracker-task:<id>` in its title, description or branch name is linked to that task (shown under **Pull requests** in the task dialog, and returned to agents with the task).
-- When it is merged, the task moves to **Done**. Merging is your approval, so this happens even when agents cannot set done themselves. Only the merge itself counts: a reference added to a pull request after it was merged links it, but does not finish the task. A pull request closed without merging is recorded, and the status stays as it is.
+- When it is merged, the task moves to **Done**. Merging is your approval, so this happens even when agents cannot set done themselves. Only the merge itself into the repository's default branch counts: a reference added after the merge, or a merge into another branch (a stacked pull request), links it but does not finish the task. A pull request closed without merging is recorded, and the status stays as it is.
 - Only pull requests from the repository set on the task's project count: a pull request in another repository cannot change your tasks by mentioning their ids. Projects without a GitHub repository are never touched.
-- Only pull requests opened by someone with write access (GitHub's author association OWNER, MEMBER or COLLABORATOR) count. On a public repository anyone can open a pull request with any title, and titles are shown to agents, so pull requests from outside contributors and bots are ignored. The link always points at `https://github.com/<repo>/pull/<number>`.
+- Only pull requests opened by the repository owner, an organization member or a collaborator (GitHub's author association OWNER, MEMBER or COLLABORATOR) count. On a personal repository that means you and people you invited; on an organization repository every organization member counts, whatever their access to the repository. On a public repository anyone can open a pull request with any title, and titles are shown to agents, so pull requests from outside contributors and bots (including coding agents that open pull requests under their own bot account) are ignored. The link always points at `https://github.com/<repo>/pull/<number>`.
 
 Setup:
 
@@ -152,7 +152,7 @@ Setup:
 2. In each GitHub repository: **Settings > Webhooks > Add webhook**. Payload URL `https://<your-domain>/webhooks/github`, content type `application/json`, the same secret, and **Let me select individual events > Pull requests**.
 3. Set the project's **Repository** to that repository (`owner/name` or its github.com URL).
 
-Each delivery's response lists what happened to every referenced task (`linked`, `completed`, or `skipped` with a reason). Check **Recent Deliveries** on the webhook page when a task did not change.
+Each delivery's response lists what happened to every referenced task (`linked`, `completed`, `skipped` with a reason, or `failed`). Check **Recent Deliveries** on the webhook page when a task did not change. A `failed` task makes the delivery answer 500; GitHub does not retry on its own, so press **Redeliver** once the cause is fixed. Redelivering is safe: links are replaced, and done tasks stay done.
 
 ## Development
 

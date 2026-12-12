@@ -40,7 +40,7 @@ const deliver = (event: string, body: unknown, { secret = SECRET, signature }: {
 
 const pullRequest = (taskIds: string[], overrides: Record<string, unknown> = {}, action = 'opened') => ({
   action,
-  repository: { full_name: 'gibic/laci-api' },
+  repository: { full_name: 'gibic/laci-api', default_branch: 'main' },
   pull_request: {
     number: 42,
     html_url: 'https://github.com/gibic/laci-api/pull/42',
@@ -49,6 +49,7 @@ const pullRequest = (taskIds: string[], overrides: Record<string, unknown> = {},
     state: 'open',
     merged: false,
     head: { ref: 'feat/tags' },
+    base: { ref: 'main' },
     author_association: 'OWNER',
     ...overrides,
   },
@@ -108,6 +109,17 @@ describe('GitHub webhook route', () => {
     expect(saved?.completedAt).not.toBeNull()
   })
 
+  it('skips ids that cannot exist and still handles the rest', async () => {
+    const project = await createProject(owner, { name: 'API 2', repo: 'gibic/laci-api' })
+    const task = await createTask(owner, { projectId: project.id, title: 'Real' })
+    const response = await deliver('pull_request', pullRequest(['99999999999', task.id]))
+    expect(response.status).toBe(200)
+    expect((await response.json()).tasks).toEqual([
+      { taskId: '99999999999', result: 'skipped', reason: 'no such task' },
+      { taskId: task.id, result: 'linked', state: 'open' },
+    ])
+  })
+
   it("never touches another user's task", async () => {
     const theirs = await createProject(other, { name: 'Theirs', repo: 'gibic/laci-api' })
     const task = await createTask(other, { projectId: theirs.id, title: 'Private' })
@@ -122,6 +134,12 @@ describe('GitHub webhook route', () => {
     expect((await deliver('pull_request', body, { signature: 'sha256=00' })).status).toBe(401)
     const unsigned = new Request('http://localhost/webhooks/github', { method: 'POST', body: '{}', headers: { 'x-github-event': 'pull_request' } })
     expect((await POST(unsigned)).status).toBe(401)
+    const huge = new Request('http://localhost/webhooks/github', {
+      method: 'POST',
+      body: '{}',
+      headers: { 'x-github-event': 'pull_request', 'x-hub-signature-256': `sha256=${'0'.repeat(64)}`, 'content-length': String(26 * 1024 * 1024) },
+    })
+    expect((await POST(huge)).status).toBe(413)
     expect((await deliver('ping', { zen: 'hi' })).status).toBe(200)
     expect((await deliver('issues', { action: 'opened' })).status).toBe(202)
     delete process.env.GITHUB_WEBHOOK_SECRET

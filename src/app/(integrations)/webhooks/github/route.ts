@@ -1,5 +1,11 @@
 import { applyPullRequestEvent } from '@/application/tasks/pullRequests'
-import { isValidSignature, parsePullRequestEvent } from '@/features/github/webhook'
+import {
+  isValidSignature,
+  MAX_BODY_BYTES,
+  parsePullRequestEvent,
+  readBodyWithin,
+  SIGNATURE_FORMAT,
+} from '@/features/github/webhook'
 import { getPayloadClient, getUserByEmail } from '@/infrastructure/auth/session'
 import { createAppContext } from '@/infrastructure/container'
 
@@ -13,9 +19,6 @@ import { createAppContext } from '@/infrastructure/container'
  * Recent Deliveries, which is where to look when a task was not updated.
  */
 
-/** GitHub caps webhook payloads at 25 MB. */
-const MAX_BODY_BYTES = 25 * 1024 * 1024
-
 export const POST = async (request: Request): Promise<Response> => {
   const secret = process.env.GITHUB_WEBHOOK_SECRET
   // Off unless configured: no hint that the endpoint exists.
@@ -23,15 +26,20 @@ export const POST = async (request: Request): Promise<Response> => {
 
   // Cheap checks first, so an unsigned or oversized request is refused before its body is read.
   const signature = request.headers.get('x-hub-signature-256')
-  if (!signature) return Response.json({ error: 'invalid signature' }, { status: 401 })
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
-    return Response.json({ error: 'body too large' }, { status: 413 })
-  }
-
-  const rawBody = await request.text()
-  if (!isValidSignature(secret, rawBody, signature)) {
+  if (!signature || !SIGNATURE_FORMAT.test(signature)) {
     return Response.json({ error: 'invalid signature' }, { status: 401 })
   }
+  // GitHub always sends Content-Length; the read below enforces the limit whatever the header says.
+  const declared = Number(request.headers.get('content-length'))
+  if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
+    return Response.json({ error: 'body too large or without Content-Length' }, { status: 413 })
+  }
+  const body = await readBodyWithin(request)
+  if (!body) return Response.json({ error: 'body too large' }, { status: 413 })
+  if (!isValidSignature(secret, body, signature)) {
+    return Response.json({ error: 'invalid signature' }, { status: 401 })
+  }
+  const rawBody = new TextDecoder().decode(body)
 
   const event = request.headers.get('x-github-event')
   if (event === 'ping') return Response.json({ ok: true })
@@ -53,5 +61,7 @@ export const POST = async (request: Request): Promise<Response> => {
   }
 
   const outcomes = await applyPullRequestEvent(createAppContext(await getPayloadClient(), user), pullRequest)
-  return Response.json({ action: pullRequest.action, tasks: outcomes })
+  // A failure answers 500 so the delivery shows as failed in GitHub; redelivering it is safe.
+  const failed = outcomes.some((o) => o.result === 'failed')
+  return Response.json({ action: pullRequest.action, tasks: outcomes }, { status: failed ? 500 : 200 })
 }

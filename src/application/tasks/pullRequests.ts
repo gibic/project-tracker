@@ -23,6 +23,9 @@ export interface PullRequestEvent {
   body: string
   /** Head branch name; a reference there counts too. */
   branch: string
+  /** Branch the pull request merges into, and the repository's default branch. */
+  baseBranch: string
+  defaultBranch: string
   /** GitHub's own state: open or closed. */
   state: 'open' | 'closed'
   merged: boolean
@@ -31,9 +34,12 @@ export interface PullRequestEvent {
 }
 
 /**
- * Authors whose pull requests may touch tasks: people with write access to the repository.
- * On a public repository anyone can open a pull request with any title, and the title is stored on
- * the task and shown to agents, so pull requests from outside contributors and bots are ignored.
+ * Authors whose pull requests may touch tasks: the repository owner, members of the organization
+ * that owns it, and collaborators. On a personal repository that means people you invited; on an
+ * organization repository MEMBER covers every organization member, whatever their access to this
+ * repository. On a public repository anyone can open a pull request with any title, and the title
+ * is stored on the task and shown to agents, so pull requests from outside contributors and bots
+ * are ignored.
  */
 export const TRUSTED_AUTHORS = ['OWNER', 'MEMBER', 'COLLABORATOR'] as const
 
@@ -45,6 +51,35 @@ export type PullRequestOutcome =
   /** Linked, and the task moved to done because the pull request was just merged. */
   | { taskId: ID; result: 'completed' }
   | { taskId: ID; result: 'skipped'; reason: string }
+  /** Something unexpected went wrong; the delivery should be redelivered once it is fixed. */
+  | { taskId: ID; result: 'failed'; reason: string }
+
+const applyToTask = async (
+  ctx: AppContext,
+  taskId: ID,
+  repo: string,
+  link: PullRequestLink,
+  justMerged: boolean,
+): Promise<PullRequestOutcome> => {
+  const task = await ctx.tasks.findById(taskId)
+  if (!task) return { taskId, result: 'skipped', reason: 'no such task' }
+  const project = await ctx.projects.findById(task.projectId)
+  // Without this check, any repository's pull request could close any task by mentioning its id.
+  if (!project || !repoMatches(project.repo, repo)) {
+    return { taskId, result: 'skipped', reason: "the task's project repo is not this repository" }
+  }
+  if (project.status === 'archived') return { taskId, result: 'skipped', reason: 'the project is archived' }
+
+  try {
+    await ctx.tasks.updatePullRequests(task.id, (links) => upsertPullRequest(links, link))
+    if (!justMerged || task.status === 'done') return { taskId, result: 'linked', state: link.state }
+    await updateTask(ctx, task.id, { status: 'done' })
+    return { taskId, result: 'completed' }
+  } catch (error) {
+    if (isDomainError(error)) return { taskId, result: 'skipped', reason: error.message }
+    throw error
+  }
+}
 
 const linkState = (event: PullRequestEvent): PullRequestState =>
   event.merged ? 'merged' : event.state === 'closed' ? 'closed' : 'open'
@@ -52,10 +87,12 @@ const linkState = (event: PullRequestEvent): PullRequestState =>
 /**
  * Links the pull request to every task it references (`tracker-task:<id>` in the title,
  * description or branch name) whose project repo is the pull request's repository.
- * The merge itself (a `closed` event with `merged`) also moves those tasks to done: merging is the
- * owner's approval. Later events on a merged pull request (an edited description, say) only refresh
- * the link, so adding a reference after the merge cannot finish a task.
+ * The merge itself (a `closed` event with `merged`, into the repository's default branch) also moves
+ * those tasks to done: merging is the owner's approval. Later events on a merged pull request (an
+ * edited description, say) and merges into other branches (stacked pull requests) only refresh the
+ * link, so adding a reference after the merge cannot finish a task.
  * Each task is handled on its own: a failure is reported for that task and the others go on.
+ * Repeating a delivery is safe: links are replaced by repo and number, and done tasks stay as they are.
  */
 export const applyPullRequestEvent = async (
   ctx: AppContext,
@@ -67,10 +104,10 @@ export const applyPullRequestEvent = async (
     return references.map((taskId) => ({
       taskId,
       result: 'skipped' as const,
-      reason: `the author (${event.authorAssociation.toLowerCase()}) does not have write access to the repository`,
+      reason: `the author (${event.authorAssociation.toLowerCase()}) is not the owner, an organization member or a collaborator`,
     }))
   }
-  const justMerged = event.action === 'closed' && event.merged
+  const justMerged = event.action === 'closed' && event.merged && event.baseBranch === event.defaultBranch
 
   const link: PullRequestLink = {
     repo: event.repo.toLowerCase(),
@@ -82,37 +119,11 @@ export const applyPullRequestEvent = async (
   const outcomes: PullRequestOutcome[] = []
 
   for (const taskId of references) {
-    const task = await ctx.tasks.findById(taskId)
-    if (!task) {
-      outcomes.push({ taskId, result: 'skipped', reason: 'no such task' })
-      continue
-    }
-    const project = await ctx.projects.findById(task.projectId)
-    if (!project || !repoMatches(project.repo, event.repo)) {
-      // Without this check, any repository's pull request could close any task by mentioning its id.
-      outcomes.push({ taskId, result: 'skipped', reason: "the task's project repo is not this repository" })
-      continue
-    }
-    if (project.status === 'archived') {
-      outcomes.push({ taskId, result: 'skipped', reason: 'the project is archived' })
-      continue
-    }
-
     try {
-      await ctx.tasks.updatePullRequests(task.id, (links) => upsertPullRequest(links, link))
-      if (justMerged && task.status !== 'done') {
-        await updateTask(ctx, task.id, { status: 'done' })
-        outcomes.push({ taskId, result: 'completed' })
-      } else {
-        outcomes.push({ taskId, result: 'linked', state: link.state })
-      }
+      outcomes.push(await applyToTask(ctx, taskId, event.repo, link, justMerged))
     } catch (error) {
-      if (isDomainError(error)) {
-        outcomes.push({ taskId, result: 'skipped', reason: error.message })
-      } else {
-        console.error('[github-webhook] task', taskId, error)
-        outcomes.push({ taskId, result: 'skipped', reason: 'unexpected error; see the server log' })
-      }
+      console.error('[github-webhook] task', taskId, error)
+      outcomes.push({ taskId, result: 'failed', reason: 'unexpected error; see the server log, then redeliver' })
     }
   }
   return outcomes

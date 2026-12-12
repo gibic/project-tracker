@@ -48,9 +48,12 @@ export const withRowLock = async <T>(
 }
 
 /** Postgres ids are serial integers; the domain treats ids as opaque strings. */
+const MAX_DB_ID = 2_147_483_647
+
 export const toDbId = (id: string): number => {
   const value = Number(id)
-  if (!Number.isInteger(value) || value <= 0) return -1 // matches nothing instead of throwing a DB error
+  // Matches nothing instead of throwing a DB error; ids are Postgres `integer`s.
+  if (!Number.isInteger(value) || value <= 0 || value > MAX_DB_ID) return -1
   return value
 }
 
