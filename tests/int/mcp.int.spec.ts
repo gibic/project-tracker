@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { getPayload, type Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -132,12 +133,10 @@ describe('MCP endpoint authentication', () => {
   })
 
   // The check of the presented code or refresh token and the write of the new pair are one SQL statement.
-  it('lets only one of two parallel requests use the same code or refresh token', async () => {
+  // The same for codes is in 'OAuth reuse detection' below.
+  it('lets one of two parallel refreshes with the same token win, then revokes the grant', async () => {
     const authorized = await authorizationCode(users[0])
-    const codes = await Promise.allSettled([redeemCode(authorized), redeemCode(authorized)])
-    expect(codes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
-
-    const tokens = codes.find((r) => r.status === 'fulfilled')!.value
+    const tokens = await redeemCode(authorized)
     const refresh = () =>
       exchangeToken(
         authorized.ctx,
@@ -146,9 +145,10 @@ describe('MCP endpoint authentication', () => {
       )
     const refreshes = await Promise.allSettled([refresh(), refresh()])
     expect(refreshes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(refreshes.find((r) => r.status === 'rejected')).toMatchObject({ reason: { message: /already used/ } })
 
     const winner = refreshes.find((r) => r.status === 'fulfilled')!.value
-    expect((await listProjects(winner.access_token)).status).toBe(200)
+    expect((await listProjects(winner.access_token)).status).toBe(401)
     expect((await listProjects(tokens.access_token)).status).toBe(401)
   })
 
@@ -162,5 +162,62 @@ describe('MCP endpoint authentication', () => {
     const response = await listProjects(await oauthToken(users[0]))
     expect(response.status).toBe(200)
     expect(await projectNames(response)).toEqual([`alice project ${suffix}`])
+  })
+})
+
+describe('OAuth reuse detection', () => {
+  const refreshToken = (ctx: ReturnType<typeof createOAuthContext>, clientId: string, refresh_token: string) =>
+    exchangeToken(ctx, { grant_type: 'refresh_token', refresh_token }, { clientId })
+
+  /** Used credentials remembered for the grants of one client (raw SQL: the collection has no read access). */
+  const usedTokens = async (clientId: string) => {
+    const { rows } = await (payload.db as unknown as PostgresAdapter).drizzle.execute(sql`
+      SELECT u.grant_id, u.kind FROM oauth_used_tokens u
+      JOIN oauth_grants g ON g.id = u.grant_id JOIN oauth_clients c ON c.id = g.client_id
+      WHERE c.client_id = ${clientId} ORDER BY u.id
+    `)
+    return rows as { grant_id: number; kind: string }[]
+  }
+
+  it('revokes the grant when an earlier refresh token is presented again', async () => {
+    const authorization = await authorizationCode(users[0])
+    const { ctx, clientId } = authorization
+    const first = await redeemCode(authorization)
+    const second = await refreshToken(ctx, clientId, first.refresh_token)
+    expect((await usedTokens(clientId)).map((t) => t.kind)).toEqual(['code', 'refresh'])
+    expect((await listProjects(second.access_token)).status).toBe(200)
+
+    await expect(refreshToken(ctx, clientId, first.refresh_token)).rejects.toMatchObject({
+      code: 'invalid_grant',
+      message: expect.stringMatching(/already used/),
+    })
+    expect((await listProjects(second.access_token)).status).toBe(401)
+    await expect(refreshToken(ctx, clientId, second.refresh_token)).rejects.toMatchObject({ code: 'invalid_grant' })
+    expect(await usedTokens(clientId)).toEqual([])
+  })
+
+  it('lets one of two parallel code exchanges win, then revokes the grant', async () => {
+    const authorization = await authorizationCode(users[0])
+    const results = await Promise.allSettled([redeemCode(authorization), redeemCode(authorization)])
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { message: /already used/ } })
+    const { access_token } = results.find((r) => r.status === 'fulfilled')!.value
+    expect((await listProjects(access_token)).status).toBe(401)
+  })
+
+  it('deletes remembered credentials with their grant when the client is deleted', async () => {
+    const authorization = await authorizationCode(users[1])
+    const { ctx, clientId } = authorization
+    await refreshToken(ctx, clientId, (await redeemCode(authorization)).refresh_token)
+    const [{ grant_id }] = await usedTokens(clientId)
+
+    const client = (await ctx.oauth.findClient(clientId))!
+    await payload.delete({ collection: 'oauth-clients', id: Number(client.id) })
+    clientIds.splice(clientIds.indexOf(client.id), 1)
+
+    const { rows } = await (payload.db as unknown as PostgresAdapter).drizzle.execute(
+      sql`SELECT count(*)::int AS n FROM oauth_used_tokens WHERE grant_id = ${grant_id}`,
+    )
+    expect(rows[0].n).toBe(0)
   })
 })

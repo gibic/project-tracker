@@ -29,6 +29,19 @@ export const OAuthGrants: CollectionConfig = {
     group: 'OAuth',
     description: 'Apps you connected over OAuth. Delete an entry to revoke its access.',
   },
+  hooks: {
+    // Used tokens reference their grant (NOT NULL), so remove them first.
+    beforeDelete: [
+      async ({ id, req }) => {
+        await req.payload.delete({
+          collection: 'oauth-used-tokens',
+          where: { grant: { equals: id } },
+          overrideAccess: true,
+          req,
+        })
+      },
+    ],
+  },
   fields: [
     { name: 'client', type: 'relationship', relationTo: 'oauth-clients', required: true, admin: { readOnly: true } },
     { name: 'redirectUri', type: 'text', required: true, admin: { readOnly: true } },

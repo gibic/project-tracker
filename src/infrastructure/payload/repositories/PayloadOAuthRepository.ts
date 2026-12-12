@@ -95,26 +95,58 @@ export const createPayloadOAuthRepository = (payload: Payload): OAuthRepository 
   },
 
   // Raw SQL: Payload's update reads then writes, so two token requests could both pass a check on the
-  // current hash. Here the check and the write are one statement.
-  async rotateTokens(id, current, tokens) {
+  // current hash. Here the check, the write and remembering the used credential are one statement, so
+  // the request that loses always finds the credential already remembered.
+  async rotateTokens(id, current, tokens, rememberUntil) {
     const db = (payload.db as unknown as PostgresAdapter).drizzle
-    const [column, value] =
-      'codeHash' in current ? ['code_hash', current.codeHash] : ['refresh_token_hash', current.refreshTokenHash]
+    const [column, kind, value] =
+      'codeHash' in current
+        ? ['code_hash', 'code', current.codeHash]
+        : ['refresh_token_hash', 'refresh', current.refreshTokenHash]
     const { rows } = await db.execute(sql`
-      UPDATE oauth_grants SET
-        code_hash = NULL,
-        code_expires_at = NULL,
-        access_token_hash = ${tokens.accessTokenHash},
-        access_token_expires_at = ${tokens.accessTokenExpiresAt.toISOString()},
-        refresh_token_hash = ${tokens.refreshTokenHash},
-        refresh_token_expires_at = ${tokens.refreshTokenExpiresAt.toISOString()},
-        updated_at = now()
-      WHERE id = ${toDbId(id)} AND ${sql.identifier(column)} = ${value}
-      RETURNING id
+      WITH rotated AS (
+        UPDATE oauth_grants SET
+          code_hash = NULL,
+          code_expires_at = NULL,
+          access_token_hash = ${tokens.accessTokenHash},
+          access_token_expires_at = ${tokens.accessTokenExpiresAt.toISOString()},
+          refresh_token_hash = ${tokens.refreshTokenHash},
+          refresh_token_expires_at = ${tokens.refreshTokenExpiresAt.toISOString()},
+          updated_at = now()
+        WHERE id = ${toDbId(id)} AND ${sql.identifier(column)} = ${value}
+        RETURNING id
+      ), remembered AS (
+        INSERT INTO oauth_used_tokens (grant_id, kind, token_hash, expires_at)
+        SELECT id, ${kind}::enum_oauth_used_tokens_kind, ${value}, ${rememberUntil.toISOString()}::timestamptz
+        FROM rotated
+      ), forgotten AS (
+        DELETE FROM oauth_used_tokens
+        WHERE grant_id = ${toDbId(id)} AND expires_at <= now() AND EXISTS (SELECT 1 FROM rotated)
+      )
+      SELECT id FROM rotated
     `)
     return rows.length > 0
   },
 
+  async findGrantByUsedCredential(used) {
+    const [kind, tokenHash] = 'codeHash' in used ? ['code', used.codeHash] : ['refresh', used.refreshTokenHash]
+    const { docs } = await payload.find({
+      collection: 'oauth-used-tokens',
+      where: { tokenHash: { equals: tokenHash }, kind: { equals: kind } },
+      limit: 1,
+      ...asSystem,
+    })
+    if (!docs[0]) return null
+    const grant = await payload.find({
+      collection: 'oauth-grants',
+      where: { id: { equals: docs[0].grant } },
+      limit: 1,
+      ...asSystem,
+    })
+    return grant.docs[0] ? toGrant(grant.docs[0]) : null
+  },
+
+  // The OAuthGrants beforeDelete hook removes the grant's used credentials in the same transaction.
   async deleteGrant(id) {
     await payload.delete({ collection: 'oauth-grants', id: toDbId(id), ...asSystem })
   },

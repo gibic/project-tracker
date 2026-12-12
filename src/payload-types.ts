@@ -73,6 +73,7 @@ export interface Config {
     users: User;
     'oauth-clients': OauthClient;
     'oauth-grants': OauthGrant;
+    'oauth-used-tokens': OauthUsedToken;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -90,6 +91,7 @@ export interface Config {
     users: UsersSelect<false> | UsersSelect<true>;
     'oauth-clients': OauthClientsSelect<false> | OauthClientsSelect<true>;
     'oauth-grants': OauthGrantsSelect<false> | OauthGrantsSelect<true>;
+    'oauth-used-tokens': OauthUsedTokensSelect<false> | OauthUsedTokensSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -318,6 +320,19 @@ export interface OauthGrant {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "oauth-used-tokens".
+ */
+export interface OauthUsedToken {
+  id: number;
+  grant: number | OauthGrant;
+  kind: 'code' | 'refresh';
+  tokenHash: string;
+  expiresAt: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
@@ -363,6 +378,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'oauth-grants';
         value: number | OauthGrant;
+      } | null)
+    | ({
+        relationTo: 'oauth-used-tokens';
+        value: number | OauthUsedToken;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -531,6 +550,18 @@ export interface OauthGrantsSelect<T extends boolean = true> {
   refreshTokenHash?: T;
   refreshTokenExpiresAt?: T;
   owner?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "oauth-used-tokens_select".
+ */
+export interface OauthUsedTokensSelect<T extends boolean = true> {
+  grant?: T;
+  kind?: T;
+  tokenHash?: T;
+  expiresAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }

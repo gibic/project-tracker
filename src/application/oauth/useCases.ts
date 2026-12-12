@@ -1,4 +1,5 @@
 import type { OAuthContext } from '../context'
+import type { UsedCredential } from '../ports/repositories'
 import type { OAuthClient, OAuthGrant } from '@/domain/oauth/oauth'
 import type { ID } from '@/domain/shared/types'
 
@@ -14,6 +15,7 @@ import {
   OAuthError,
   REFRESH_TOKEN_TTL_MS,
   TOKEN_PREFIX,
+  USED_TOKEN_RETENTION_MS,
   validateClientRegistration,
 } from '@/domain/oauth/oauth'
 
@@ -159,25 +161,64 @@ const authenticateClient = async (ctx: OAuthContext, credentials: ClientCredenti
   return client
 }
 
+const invalidCredential = (used: UsedCredential) =>
+  invalidGrant('codeHash' in used ? 'Authorization code is invalid' : 'Refresh token is invalid')
+
+/**
+ * A code or refresh token presented again after it was used. Either it was copied or the client
+ * misbehaves, and the server cannot tell which request is the legitimate one, so it revokes the grant:
+ * every token issued from it stops working and the user reconnects the app (OAuth 2.1 sections 4.1.3
+ * and 4.3.1). Returns the error to throw; a credential that was never used is just invalid.
+ */
+const revokeIfReused = async (ctx: OAuthContext, used: UsedCredential, client: OAuthClient): Promise<OAuthError> => {
+  const grant = await ctx.oauth.findGrantByUsedCredential(used)
+  if (!grant || grant.client !== client.id) return invalidCredential(used)
+  await ctx.oauth.deleteGrant(grant.id)
+  return invalidGrant(
+    'codeHash' in used
+      ? 'Authorization code was already used. Access granted with it has been revoked; reconnect the app.'
+      : 'Refresh token was already used. Access has been revoked; reconnect the app.',
+  )
+}
+
+/** Checks a token request against the authorization request the code was issued for. */
+const assertCodeRequestMatches = (ctx: OAuthContext, grant: OAuthGrant, params: OAuthParams): void => {
+  if (params.redirect_uri !== undefined && params.redirect_uri !== grant.redirectUri) {
+    throw invalidGrant('redirect_uri does not match the authorization request')
+  }
+  if (
+    !isValidPkceValue(params.code_verifier) ||
+    !ctx.crypto.safeEqual(ctx.crypto.pkceChallenge(params.code_verifier), grant.codeChallenge)
+  ) {
+    throw invalidGrant('code_verifier does not match the code challenge')
+  }
+}
+
 /**
  * Codes and refresh tokens are single use: the new pair is stored only if `current` is still the
- * grant's, so when two requests present the same one, the second gets `invalid_grant`.
+ * grant's. When two requests present the same one, the second is a reuse and revokes the grant.
  */
 const issueTokens = async (
   ctx: OAuthContext,
+  client: OAuthClient,
   grant: OAuthGrant,
-  current: { codeHash: string } | { refreshTokenHash: string },
+  current: UsedCredential,
 ): Promise<TokenResponse> => {
   const now = ctx.clock.now().getTime()
   const accessToken = ctx.crypto.randomToken(TOKEN_PREFIX.accessToken)
   const refreshToken = ctx.crypto.randomToken(TOKEN_PREFIX.refreshToken)
-  const rotated = await ctx.oauth.rotateTokens(grant.id, current, {
-    accessTokenHash: ctx.crypto.hash(accessToken),
-    accessTokenExpiresAt: new Date(now + ACCESS_TOKEN_TTL_MS),
-    refreshTokenHash: ctx.crypto.hash(refreshToken),
-    refreshTokenExpiresAt: new Date(now + REFRESH_TOKEN_TTL_MS),
-  })
-  if (!rotated) throw invalidGrant('codeHash' in current ? 'Authorization code is invalid' : 'Refresh token is invalid')
+  const rotated = await ctx.oauth.rotateTokens(
+    grant.id,
+    current,
+    {
+      accessTokenHash: ctx.crypto.hash(accessToken),
+      accessTokenExpiresAt: new Date(now + ACCESS_TOKEN_TTL_MS),
+      refreshTokenHash: ctx.crypto.hash(refreshToken),
+      refreshTokenExpiresAt: new Date(now + REFRESH_TOKEN_TTL_MS),
+    },
+    new Date(now + USED_TOKEN_RETENTION_MS),
+  )
+  if (!rotated) throw await revokeIfReused(ctx, current, client)
   return {
     access_token: accessToken,
     token_type: 'Bearer',
@@ -199,34 +240,37 @@ export const exchangeToken = async (
   const now = ctx.clock.now()
 
   if (params.grant_type === 'authorization_code') {
-    const codeHash = params.code ? ctx.crypto.hash(params.code) : null
-    const grant = codeHash ? await ctx.oauth.findGrant({ codeHash }) : null
-    if (!codeHash || !grant || grant.client !== client.id) throw invalidGrant('Authorization code is invalid')
+    if (!params.code) throw invalidGrant('Authorization code is invalid')
+    const used = { codeHash: ctx.crypto.hash(params.code) }
+    const grant = await ctx.oauth.findGrant(used)
+    if (!grant) {
+      // A replayed code revokes the grant only when the rest of the request is valid too (PKCE, client),
+      // so someone holding just the code cannot cut off the legitimate client.
+      const usedGrant = await ctx.oauth.findGrantByUsedCredential(used)
+      if (!usedGrant || usedGrant.client !== client.id) throw invalidCredential(used)
+      assertCodeRequestMatches(ctx, usedGrant, params)
+      throw await revokeIfReused(ctx, used, client)
+    }
+    if (grant.client !== client.id) throw invalidCredential(used)
     if (isExpired(grant.codeExpiresAt, now)) {
       await ctx.oauth.deleteGrant(grant.id)
       throw invalidGrant('Authorization code has expired')
     }
-    if (params.redirect_uri !== undefined && params.redirect_uri !== grant.redirectUri) {
-      throw invalidGrant('redirect_uri does not match the authorization request')
-    }
-    if (
-      !isValidPkceValue(params.code_verifier) ||
-      !ctx.crypto.safeEqual(ctx.crypto.pkceChallenge(params.code_verifier), grant.codeChallenge)
-    ) {
-      throw invalidGrant('code_verifier does not match the code challenge')
-    }
-    return issueTokens(ctx, grant, { codeHash })
+    assertCodeRequestMatches(ctx, grant, params)
+    return issueTokens(ctx, client, grant, used)
   }
 
   if (params.grant_type === 'refresh_token') {
-    const refreshTokenHash = params.refresh_token ? ctx.crypto.hash(params.refresh_token) : null
-    const grant = refreshTokenHash ? await ctx.oauth.findGrant({ refreshTokenHash }) : null
-    if (!refreshTokenHash || !grant || grant.client !== client.id) throw invalidGrant('Refresh token is invalid')
+    if (!params.refresh_token) throw invalidGrant('Refresh token is invalid')
+    const used = { refreshTokenHash: ctx.crypto.hash(params.refresh_token) }
+    const grant = await ctx.oauth.findGrant(used)
+    if (!grant) throw await revokeIfReused(ctx, used, client)
+    if (grant.client !== client.id) throw invalidCredential(used)
     if (isExpired(grant.refreshTokenExpiresAt, now)) {
       await ctx.oauth.deleteGrant(grant.id)
       throw invalidGrant('Refresh token has expired. Reconnect the app.')
     }
-    return issueTokens(ctx, grant, { refreshTokenHash })
+    return issueTokens(ctx, client, grant, used)
   }
 
   throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token')

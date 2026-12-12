@@ -151,6 +151,9 @@ export interface SearchRepository {
 
 export type NewOAuthClient = Omit<OAuthClient, 'id' | 'createdAt'>
 export type NewOAuthGrant = Omit<OAuthGrant, 'id'>
+/** The single-use credential a token request presents: an authorization code or a refresh token. */
+export type UsedCredential = { codeHash: string } | { refreshTokenHash: string }
+
 /** A fresh token pair; issuing one always clears the authorization code. */
 export type OAuthTokenPair = {
   accessTokenHash: string
@@ -171,12 +174,13 @@ export interface OAuthRepository {
   findGrant(by: { codeHash: string } | { accessTokenHash: string } | { refreshTokenHash: string }): Promise<OAuthGrant | null>
   /**
    * Stores `tokens` and clears the code only while the grant still holds `current`, in one statement.
-   * Of two requests presenting the same code or refresh token, only the first gets true.
+   * Of two requests presenting the same code or refresh token, only the first gets true. The same
+   * statement remembers `current` as used until `rememberUntil` (see `findGrantByUsedCredential`) and
+   * forgets the grant's used credentials whose time has passed.
    */
-  rotateTokens(
-    id: ID,
-    current: { codeHash: string } | { refreshTokenHash: string },
-    tokens: OAuthTokenPair,
-  ): Promise<boolean>
+  rotateTokens(id: ID, current: UsedCredential, tokens: OAuthTokenPair, rememberUntil: Date): Promise<boolean>
+  /** The grant a code or refresh token was issued for, if that credential has already been used. */
+  findGrantByUsedCredential(used: UsedCredential): Promise<OAuthGrant | null>
+  /** Deletes the grant, which revokes every token issued from it, and the credentials it remembers as used. */
   deleteGrant(id: ID): Promise<void>
 }

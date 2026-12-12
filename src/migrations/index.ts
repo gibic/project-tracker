@@ -8,6 +8,7 @@ import * as migration_20261116_150138_add_task_board_indexes from './20261116_15
 import * as migration_20261212_025530_add_task_review_status from './20261212_025530_add_task_review_status';
 import * as migration_20261212_032812_add_task_brief_fields from './20261212_032812_add_task_brief_fields';
 import * as migration_20261212_042125_add_task_pull_requests from './20261212_042125_add_task_pull_requests';
+import * as migration_20261212_063025_add_oauth_used_tokens from './20261212_063025_add_oauth_used_tokens';
 
 export const migrations = [
   {
@@ -58,6 +59,11 @@ export const migrations = [
   {
     up: migration_20261212_042125_add_task_pull_requests.up,
     down: migration_20261212_042125_add_task_pull_requests.down,
-    name: '20261212_042125_add_task_pull_requests'
+    name: '20261212_042125_add_task_pull_requests',
+  },
+  {
+    up: migration_20261212_063025_add_oauth_used_tokens.up,
+    down: migration_20261212_063025_add_oauth_used_tokens.down,
+    name: '20261212_063025_add_oauth_used_tokens'
   },
 ];
