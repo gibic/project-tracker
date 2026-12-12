@@ -26,7 +26,9 @@ export const clipSpecBody = (body: string, max = MAX_BRIEF_SPEC_CHARS): { body: 
  * Text that ties a pull request (or branch, or commit) to a task, e.g. `tracker-task:73`.
  * Not `#73`, which GitHub reads as an issue or PR number.
  */
-export const taskReference = (id: ID): string => `tracker-task:${id}`
+export const TASK_REFERENCE_PREFIX = 'tracker-task:'
+
+export const taskReference = (id: ID): string => `${TASK_REFERENCE_PREFIX}${id}`
 
 /** Fields an agent cannot start without. */
 export type RequiredBriefField = 'description' | 'acceptanceCriteria'

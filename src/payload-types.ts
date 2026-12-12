@@ -183,6 +183,19 @@ export interface Task {
         id?: string | null;
       }[]
     | null;
+  /**
+   * Linked by the GitHub webhook from tracker-task:<id> references.
+   */
+  pullRequests?:
+    | {
+        repo: string;
+        number: number;
+        state: 'open' | 'merged' | 'closed';
+        title: string;
+        url: string;
+        id?: string | null;
+      }[]
+    | null;
   position: number;
   completedAt?: string | null;
   owner: number | User;
@@ -427,6 +440,16 @@ export interface TasksSelect<T extends boolean = true> {
         done?: T;
         text?: T;
         position?: T;
+        id?: T;
+      };
+  pullRequests?:
+    | T
+    | {
+        repo?: T;
+        number?: T;
+        state?: T;
+        title?: T;
+        url?: T;
         id?: T;
       };
   position?: T;

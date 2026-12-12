@@ -15,6 +15,7 @@ const task: Task = {
   dueDate: new Date('2026-12-11T12:00:00.000Z'),
   recurrence: 'daily',
   checklist: [],
+  pullRequests: [],
   position: 1024,
   completedAt: null,
   createdAt: new Date(),

@@ -1,5 +1,6 @@
 import type { ID } from '../shared/types'
 import type { ChecklistItem } from './checklist'
+import type { PullRequestLink } from './pullRequests'
 
 import { addDays, dayIn } from '../shared/calendar'
 import { ValidationError } from '../shared/errors'
@@ -35,6 +36,8 @@ export interface Task {
   recurrence: TaskRecurrence | null
   /** Subtasks, sorted by position. */
   checklist: ChecklistItem[]
+  /** Pull requests that reference this task, oldest first. Kept up to date by the GitHub webhook. */
+  pullRequests: PullRequestLink[]
   /** Sort key inside a status column. Fractional so a move only rewrites one task. */
   position: number
   completedAt: Date | null
@@ -43,7 +46,7 @@ export interface Task {
 }
 
 /** A task without its heavy fields, for lists that can grow without bound. */
-export type TaskSummary = Omit<Task, 'description' | 'acceptanceCriteria' | 'checklist'>
+export type TaskSummary = Omit<Task, 'description' | 'acceptanceCriteria' | 'checklist' | 'pullRequests'>
 
 export interface TaskInput {
   title: string

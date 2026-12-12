@@ -4,6 +4,7 @@ import type { Project, ProjectColor, ProjectStatus } from '@/domain/projects/pro
 import type { SearchKind } from '@/domain/search/search'
 import type { ID } from '@/domain/shared/types'
 import type { ChecklistItem } from '@/domain/tasks/checklist'
+import type { PullRequestLink } from '@/domain/tasks/pullRequests'
 import type { TaskRecurrence } from '@/domain/tasks/recurrence'
 import type { Task, TaskPriority, TaskStatus, TaskSummary } from '@/domain/tasks/task'
 
@@ -37,6 +38,7 @@ export interface NewTask {
   dueDate: Date | null
   recurrence: TaskRecurrence | null
   checklist: ChecklistItem[]
+  pullRequests: PullRequestLink[]
   position: number
   completedAt: Date | null
 }
@@ -79,6 +81,8 @@ export interface TaskRepository {
    * nothing is saved and the error propagates.
    */
   updateChecklist(id: ID, change: (items: ChecklistItem[]) => ChecklistItem[]): Promise<Task>
+  /** Like `updateChecklist`, for the task's pull request links. */
+  updatePullRequests(id: ID, change: (links: PullRequestLink[]) => PullRequestLink[]): Promise<Task>
   /**
    * Atomically clears the task's recurrence. True only for the one caller that cleared it,
    * so concurrent completions create a single next occurrence.

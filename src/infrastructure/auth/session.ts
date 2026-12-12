@@ -41,6 +41,20 @@ export const getUserById = async (id: string): Promise<User | null> => {
   return docs[0] ? { ...docs[0], collection: 'users' } : null
 }
 
+/** Loads a user by email with system privileges, for integrations configured by the owner (the GitHub webhook). */
+export const getUserByEmail = async (email: string): Promise<User | null> => {
+  if (!email) return null
+  const payload = await getPayloadClient()
+  const { docs } = await payload.find({
+    collection: 'users',
+    where: { email: { equals: email.trim().toLowerCase() } },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  return docs[0] ? { ...docs[0], collection: 'users' } : null
+}
+
 /** Verifies credentials and sets the auth cookie. Throws on bad credentials. */
 export const signIn = async (email: string, password: string): Promise<void> => {
   await login({ collection: 'users', config, email, password })

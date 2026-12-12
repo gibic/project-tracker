@@ -137,6 +137,22 @@ The endpoint accepts `Authorization: Bearer <token>`, where the token is one of 
 
 Tokens are stored only as SHA-256 hashes in the `oauth-grants` collection. To revoke a connector, delete its grant (or its entry in `oauth-clients`) in the admin panel. To revoke an API key, disable or regenerate it on your user.
 
+## GitHub webhook
+
+`POST /webhooks/github` keeps tasks in step with their pull requests:
+
+- A pull request that mentions `tracker-task:<id>` in its title, description or branch name is linked to that task (shown under **Pull requests** in the task dialog, and returned to agents with the task).
+- When it is merged, the task moves to **Done**. Merging is your approval, so this happens even when agents cannot set done themselves. A pull request closed without merging is recorded, and the status stays as it is.
+- Only pull requests from the repository set on the task's project count: a pull request in another repository cannot change your tasks by mentioning their ids. Projects without a GitHub repository are never touched.
+
+Setup:
+
+1. Set `GITHUB_WEBHOOK_SECRET` (a long random string) and `GITHUB_WEBHOOK_USER_EMAIL` (your tracker login) and redeploy. Without the secret the endpoint answers 404.
+2. In each GitHub repository: **Settings > Webhooks > Add webhook**. Payload URL `https://<your-domain>/webhooks/github`, content type `application/json`, the same secret, and **Let me select individual events > Pull requests**.
+3. Set the project's **Repository** to that repository (`owner/name` or its github.com URL).
+
+Each delivery's response lists what happened to every referenced task (`linked`, `completed`, or `skipped` with a reason). Check **Recent Deliveries** on the webhook page when a task did not change.
+
 ## Development
 
 ```bash

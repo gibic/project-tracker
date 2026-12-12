@@ -1,6 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
 import { CHECKLIST_TEXT_MAX } from '@/domain/tasks/checklist'
+import { MAX_PULL_REQUESTS, PULL_REQUEST_STATES } from '@/domain/tasks/pullRequests'
 import { TASK_RECURRENCES, TASK_RECURRENCE_LABELS } from '@/domain/tasks/recurrence'
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_STATUS_LABELS } from '@/domain/tasks/task'
 import { authenticated, ownedByUser } from '../access'
@@ -91,6 +92,31 @@ export const Tasks: CollectionConfig = {
             },
           ],
         },
+      ],
+    },
+    {
+      name: 'pullRequests',
+      type: 'array',
+      labels: { singular: 'Pull request', plural: 'Pull requests' },
+      maxRows: MAX_PULL_REQUESTS,
+      admin: { initCollapsed: true, description: 'Linked by the GitHub webhook from tracker-task:<id> references.' },
+      fields: [
+        {
+          type: 'row',
+          fields: [
+            { name: 'repo', type: 'text', required: true, maxLength: 200 },
+            { name: 'number', type: 'number', required: true, min: 1 },
+            {
+              name: 'state',
+              type: 'select',
+              required: true,
+              defaultValue: 'open',
+              options: PULL_REQUEST_STATES.map((value) => ({ label: value, value })),
+            },
+          ],
+        },
+        { name: 'title', type: 'text', required: true, maxLength: 300 },
+        { name: 'url', type: 'text', required: true, maxLength: 500 },
       ],
     },
     { name: 'position', type: 'number', required: true, defaultValue: 0, admin: { position: 'sidebar' } },

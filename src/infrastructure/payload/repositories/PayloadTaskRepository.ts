@@ -10,7 +10,9 @@ import { sortChecklist } from '@/domain/tasks/checklist'
 import { emptyStatusCounts } from '@/domain/tasks/progress'
 import { asUser, fromDbId, isNotFound, toDate, toDbId, withRowLock, type RepositoryScope } from './shared'
 
-const toTaskSummary = (doc: Omit<TaskDoc, 'description' | 'acceptanceCriteria' | 'checklist'>): TaskSummary => ({
+const toTaskSummary = (
+  doc: Omit<TaskDoc, 'description' | 'acceptanceCriteria' | 'checklist' | 'pullRequests'>,
+): TaskSummary => ({
   id: fromDbId(doc.id),
   projectId: fromDbId(doc.project),
   title: doc.title,
@@ -37,10 +39,11 @@ const toTask = (doc: TaskDoc): Task => ({
       position: item.position,
     })),
   ),
+  pullRequests: (doc.pullRequests ?? []).map(({ repo, number, url, title, state }) => ({ repo, number, url, title, state })),
 })
 
 // The checklist is a separate table; leaving it out of `select` also skips its join.
-const summarySelect = { description: false, acceptanceCriteria: false, checklist: false } as const
+const summarySelect = { description: false, acceptanceCriteria: false, checklist: false, pullRequests: false } as const
 
 const isEmptyFilter = (filter: TaskFilter) => filter.ids?.length === 0 || filter.projectIds?.length === 0
 
@@ -60,11 +63,14 @@ interface StatusCountRow extends Record<string, unknown> {
 }
 
 const toData = (data: Partial<NewTask>) => {
-  const { projectId, dueDate, completedAt, checklist, ...rest } = data
+  const { projectId, dueDate, completedAt, checklist, pullRequests, ...rest } = data
   return {
     ...rest,
     ...(checklist !== undefined && {
       checklist: checklist.map(({ id, text, done, position }) => ({ id, text, done, position })),
+    }),
+    ...(pullRequests !== undefined && {
+      pullRequests: pullRequests.map(({ repo, number, url, title, state }) => ({ repo, number, url, title, state })),
     }),
     ...(projectId !== undefined && { project: toDbId(projectId) }),
     ...(dueDate !== undefined && { dueDate: dueDate?.toISOString() ?? null }),
@@ -211,6 +217,18 @@ export const createPayloadTaskRepository = (scope: RepositoryScope): TaskReposit
           collection: 'tasks',
           id: toDbId(id),
           data: toData({ checklist: change(current.checklist) }),
+          ...inTransaction(),
+        })
+        return toTask(doc)
+      }),
+
+    updatePullRequests: (id, change) =>
+      withRowLock(scope, 'tasks', id, async (inTransaction) => {
+        const current = toTask(await payload.findByID({ collection: 'tasks', id: toDbId(id), ...inTransaction() }))
+        const doc = await payload.update({
+          collection: 'tasks',
+          id: toDbId(id),
+          data: toData({ pullRequests: change(current.pullRequests) }),
           ...inTransaction(),
         })
         return toTask(doc)

@@ -42,6 +42,7 @@ const task = (overrides: Partial<Task> = {}): Task => ({
   dueDate: null,
   recurrence: null,
   checklist: [],
+  pullRequests: [],
   position: 1024,
   completedAt: null,
   createdAt: now,
