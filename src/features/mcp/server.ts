@@ -227,7 +227,7 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
       title: 'Get task brief',
       description:
         'Everything needed to start a task in one read: the task (description, acceptance criteria, checklist), ' +
-        `its project and repo, spec notes (tagged ${SPEC_TAG}, task-linked first) with full bodies, other linked notes, ` +
+        `its project and repo, spec notes (tagged ${SPEC_TAG}, task-linked first; long bodies are cut, see truncated, read the rest with get_note), other linked notes, ` +
         'readiness (missing required fields, optional ones not set), the reference to put in the PR, and how to work on it.',
       inputSchema: z.object({ taskId: id('Task') }),
       annotations: READ,

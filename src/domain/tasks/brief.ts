@@ -9,8 +9,18 @@ import type { Task } from './task'
 
 export const SPEC_TAG = 'spec'
 
-/** At most this many spec notes go into a brief, with their full bodies. Task specs come first. */
+/** At most this many spec notes go into a brief, with their bodies. Task specs come first. */
 export const MAX_BRIEF_SPECS = 3
+
+/**
+ * Spec bodies longer than this are cut in the brief (notes allow 100,000 characters), so three
+ * long specs cannot fill an agent's context. The agent reads the rest with get_note.
+ */
+export const MAX_BRIEF_SPEC_CHARS = 20_000
+
+/** The body cut to `max` characters, and whether anything was cut. */
+export const clipSpecBody = (body: string, max = MAX_BRIEF_SPEC_CHARS): { body: string; truncated: boolean } =>
+  body.length <= max ? { body, truncated: false } : { body: body.slice(0, max), truncated: true }
 
 /**
  * Text that ties a pull request (or branch, or commit) to a task, e.g. `tracker-task:73`.

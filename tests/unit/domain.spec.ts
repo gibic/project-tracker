@@ -16,7 +16,7 @@ import {
   updateChecklistItem,
   type ChecklistItem,
 } from '@/domain/tasks/checklist'
-import { briefReadiness, taskReference } from '@/domain/tasks/brief'
+import { briefReadiness, clipSpecBody, taskReference } from '@/domain/tasks/brief'
 import { computeProgress } from '@/domain/tasks/progress'
 import { nextDueDate, parseRecurrence } from '@/domain/tasks/recurrence'
 import {
@@ -326,5 +326,10 @@ describe('task brief readiness', () => {
       notSet: ['repo', 'spec'],
     })
     expect(taskReference('73')).toBe('tracker-task:73')
+  })
+
+  it('cuts long spec bodies so a brief stays small', () => {
+    expect(clipSpecBody('short', 10)).toEqual({ body: 'short', truncated: false })
+    expect(clipSpecBody('x'.repeat(12), 10)).toEqual({ body: 'x'.repeat(10), truncated: true })
   })
 })

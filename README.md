@@ -121,7 +121,7 @@ By default agents cannot finish or delete anything. They move finished tasks to 
 
 ### Handing a task to an agent
 
-`get_task_brief` returns everything an agent needs to start a task: the description, the acceptance criteria ("Done when" in the task dialog), the project's repository, spec notes with their full text, other linked notes, and a readiness check. A task is ready when it has a description and acceptance criteria; the repo and a spec are optional. Spec notes are ordinary notes tagged `spec`, linked to the task or to its project. The brief also gives a reference such as `tracker-task:73` for the agent to put in its pull request.
+`get_task_brief` returns everything an agent needs to start a task: the description, the acceptance criteria ("Done when" in the task dialog), the project's repository, spec notes (each cut at 20,000 characters; `get_note` has the rest), other linked notes, and a readiness check. A task is ready when it has a description and acceptance criteria; the repo and a spec are optional. Spec notes are ordinary notes tagged `spec`, linked to the task or to its project. The brief also gives a reference such as `tracker-task:73` for the agent to put in its pull request.
 
 To make coding agents use it, add the snippet in [docs/agent-handoff.md](docs/agent-handoff.md) to the `CLAUDE.md` of each project repository.
 

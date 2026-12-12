@@ -490,9 +490,9 @@ describe('task brief', () => {
     expect(brief.reference).toBe(`tracker-task:${task.id}`)
     expect(brief.project).toMatchObject({ name: 'Launch', repo: 'gibic/laci-api' })
     expect(brief.task.acceptanceCriteria).toBe('- tags filter works')
-    expect(brief.specs.map((n) => [n.title, n.body])).toEqual([
-      ['Tag spec', 'Tag details'],
-      ['API spec', 'Project-wide spec'],
+    expect(brief.specs.map((n) => [n.title, n.body, n.truncated])).toEqual([
+      ['Tag spec', 'Tag details', false],
+      ['API spec', 'Project-wide spec', false],
     ])
     expect(brief.relatedNotes.map((n) => n.title)).toEqual(['Ideas'])
     expect(brief.readiness).toEqual({ ready: true, missing: [], notSet: [] })
