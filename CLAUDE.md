@@ -15,17 +15,7 @@ shadcn/ui: components in `src/components/ui`, `cn` helper in `src/utilities/ui.t
 
 Int/e2e tests and dev mode write to `DATABASE_URL`: use a throwaway DB (e.g. `.../learnpayload_test`), never production. Int files run serially (parallel schema pushes race). E2E creates/deletes a `dev@payloadcms.com` user and its documents (`tests/helpers/seedUser.ts`).
 
-## Git conventions
-
-- Branch names must use a semantic prefix: feat/<short-kebab-description>, fix/<short-kebab-description>, chore/<...>, refactor/<...>, docs/<...>, test/<...>.
-- Never use the claude/ prefix or any auto-generated name. Pick the prefix from the type of change.
-- Examples: feat/bookmark-tags, fix/login-redirect-loop, chore/upgrade-deps.
-- Before creating a branch, check the task type, then create the branch with the matching prefix (git checkout -b feat/xxx).
-- If the session starts on an auto-created claude/... branch, rename it before the first commit: git branch -m feat/xxx
-- Commit messages use Conventional Commits: feat: ..., fix: ..., chore: ...
-
-Workflow:
-
+## Git workflow
 
 Trunk-based development on `main`. Commit small changes directly to `main`, or use a short-lived branch (merged within a day) when review is needed; no long-lived feature branches. Keep `main` deployable: run `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` before pushing. Hide incomplete features behind a flag instead of holding them on a branch.
 
