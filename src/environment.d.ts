@@ -5,6 +5,10 @@ declare global {
       DATABASE_URL: string
       NEXT_PUBLIC_SERVER_URL: string
       VERCEL_PROJECT_PRODUCTION_URL: string
+      /** 'true' lets MCP agents mark tasks done. Unset: they stop at review. */
+      MCP_ALLOW_DONE?: string
+      /** 'true' lets MCP agents delete projects, tasks and notes. Unset: no delete tools. */
+      MCP_ALLOW_DELETE?: string
     }
   }
 }

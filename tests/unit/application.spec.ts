@@ -410,7 +410,7 @@ describe('done history', () => {
       total: 0,
       done: 0,
       percent: 0,
-      byStatus: { todo: 0, in_progress: 0, done: 0 },
+      byStatus: { todo: 0, in_progress: 0, review: 0, done: 0 },
     })
   })
 })

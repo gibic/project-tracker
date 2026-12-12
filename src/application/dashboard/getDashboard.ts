@@ -15,6 +15,8 @@ export interface Dashboard {
   overdue: DashboardTask[]
   dueSoon: DashboardTask[]
   inProgress: DashboardTask[]
+  /** Finished by an agent (or you), waiting for you to check and move to done. */
+  inReview: DashboardTask[]
   recentNotes: NoteSummary[]
   totals: { openTasks: number; doneThisWeek: number; notes: number }
 }
@@ -51,6 +53,7 @@ export const getDashboard = async (ctx: AppContext): Promise<Dashboard> => {
       .sort(compareByUrgency)
       .slice(0, 10)
       .map(withProject),
+    inReview: open.filter((t) => t.status === 'review').sort(compareByUrgency).map(withProject),
     recentNotes,
     totals: {
       openTasks: open.length,

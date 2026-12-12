@@ -31,6 +31,7 @@ import { isDomainError } from '@/domain/shared/errors'
 import { CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX } from '@/domain/tasks/checklist'
 import { TASK_RECURRENCES } from '@/domain/tasks/recurrence'
 import { TASK_PRIORITIES, TASK_STATUSES } from '@/domain/tasks/task'
+import { RESTRICTED_MCP_POLICY, type McpPolicy } from './policy'
 
 /*
  * MCP tools for LLM agents. Every tool calls an application use case, so agents get
@@ -38,16 +39,17 @@ import { TASK_PRIORITIES, TASK_STATUSES } from '@/domain/tasks/task'
  * unique note titles, wiki-link keys). Results are JSON text; dates are ISO strings.
  */
 
-const INSTRUCTIONS = `Personal project tracker and knowledge base.
-- Projects contain tasks. Task status is one of: ${TASK_STATUSES.join(', ')}. Archived projects are read-only until restored.
+const instructions = (policy: McpPolicy) => `Personal project tracker and knowledge base.
+- Projects contain tasks. Task status is one of: ${TASK_STATUSES.join(', ')}. Archived projects are read-only until restored.${
+  policy.allowDone ? '' : '\n- When you finish a task, move it to review, not done: the owner checks the work and marks it done.'
+}
 - Tasks can hold an ordered checklist of subtasks ({ id, text, done }); edit it with the *_checklist_item tools.
 - Notes are markdown. Link other notes with [[Note Title]]; titles are unique (case-insensitive). Notes can reference projects and tasks by id.
 - Use search to find projects, tasks and notes by words in their title, description or body.
-- Use get_project to see a project's tasks and notes, get_dashboard for overdue / due-soon / in-progress work.`
+- Use get_project to see a project's tasks and notes, get_dashboard for overdue / due-soon / in-progress / in-review work.`
 
 const id = (entity: string) => z.string().min(1).describe(`${entity} id`)
 const projectColor = z.enum(PROJECT_COLORS)
-const taskStatus = z.enum(TASK_STATUSES)
 const taskPriority = z.enum(TASK_PRIORITIES)
 const dueDate = z
   .string()
@@ -76,8 +78,14 @@ const run = async (execute: () => Promise<unknown>): Promise<CallToolResult> => 
   }
 }
 
-export const createMcpServer = (ctx: AppContext): McpServer => {
-  const server = new McpServer({ name: 'project-tracker', version: '1.0.0' }, { instructions: INSTRUCTIONS })
+export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_MCP_POLICY): McpServer => {
+  const server = new McpServer({ name: 'project-tracker', version: '1.0.0' }, { instructions: instructions(policy) })
+  // Without allowDone the schema itself leaves out done, so agents see the allowed values up front.
+  const taskStatus = policy.allowDone
+    ? z.enum(TASK_STATUSES)
+    : z
+        .enum(TASK_STATUSES.filter((status) => status !== 'done'))
+        .describe('Agents cannot set done; move finished work to review for the owner to approve')
 
   // Dashboard
 
@@ -85,7 +93,7 @@ export const createMcpServer = (ctx: AppContext): McpServer => {
     'get_dashboard',
     {
       title: 'Dashboard',
-      description: 'Active projects with progress, overdue / due-soon / in-progress tasks, recent notes and totals.',
+      description: 'Active projects with progress, overdue / due-soon / in-progress / in-review tasks, recent notes and totals.',
       annotations: READ,
     },
     () => run(() => getDashboard(ctx)),
@@ -180,16 +188,18 @@ export const createMcpServer = (ctx: AppContext): McpServer => {
     ({ projectId, archived }) => run(() => setProjectArchived(ctx, projectId, archived)),
   )
 
-  server.registerTool(
-    'delete_project',
-    {
-      title: 'Delete project',
-      description: 'Permanently deletes the project and all its tasks. Notes are kept but detached.',
-      inputSchema: z.object({ projectId: id('Project') }),
-      annotations: DESTRUCTIVE,
-    },
-    ({ projectId }) => run(() => deleteProject(ctx, projectId)),
-  )
+  if (policy.allowDelete) {
+    server.registerTool(
+      'delete_project',
+      {
+        title: 'Delete project',
+        description: 'Permanently deletes the project and all its tasks. Notes are kept but detached.',
+        inputSchema: z.object({ projectId: id('Project') }),
+        annotations: DESTRUCTIVE,
+      },
+      ({ projectId }) => run(() => deleteProject(ctx, projectId)),
+    )
+  }
 
   // Tasks
 
@@ -257,16 +267,18 @@ export const createMcpServer = (ctx: AppContext): McpServer => {
     (input) => run(() => moveTask(ctx, input)),
   )
 
-  server.registerTool(
-    'delete_task',
-    {
-      title: 'Delete task',
-      description: 'Permanently deletes a task and detaches it from notes.',
-      inputSchema: z.object({ taskId: id('Task') }),
-      annotations: DESTRUCTIVE,
-    },
-    ({ taskId }) => run(() => deleteTask(ctx, taskId)),
-  )
+  if (policy.allowDelete) {
+    server.registerTool(
+      'delete_task',
+      {
+        title: 'Delete task',
+        description: 'Permanently deletes a task and detaches it from notes.',
+        inputSchema: z.object({ taskId: id('Task') }),
+        annotations: DESTRUCTIVE,
+      },
+      ({ taskId }) => run(() => deleteTask(ctx, taskId)),
+    )
+  }
 
   // Checklists (subtasks inside a task)
 
@@ -397,16 +409,18 @@ export const createMcpServer = (ctx: AppContext): McpServer => {
     ({ noteId, ...patch }) => run(() => updateNote(ctx, noteId, patch)),
   )
 
-  server.registerTool(
-    'delete_note',
-    {
-      title: 'Delete note',
-      description: 'Permanently deletes a note. Links to its title from other notes become unresolved.',
-      inputSchema: z.object({ noteId: id('Note') }),
-      annotations: DESTRUCTIVE,
-    },
-    ({ noteId }) => run(() => deleteNote(ctx, noteId)),
-  )
+  if (policy.allowDelete) {
+    server.registerTool(
+      'delete_note',
+      {
+        title: 'Delete note',
+        description: 'Permanently deletes a note. Links to its title from other notes become unresolved.',
+        inputSchema: z.object({ noteId: id('Note') }),
+        annotations: DESTRUCTIVE,
+      },
+      ({ noteId }) => run(() => deleteNote(ctx, noteId)),
+    )
+  }
 
   return server
 }

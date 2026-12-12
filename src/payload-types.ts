@@ -157,7 +157,7 @@ export interface Task {
   title: string;
   description?: string | null;
   project: number | Project;
-  status: 'todo' | 'in_progress' | 'done';
+  status: 'todo' | 'in_progress' | 'review' | 'done';
   priority: 'low' | 'medium' | 'high' | 'urgent';
   dueDate?: string | null;
   /**
