@@ -16,6 +16,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { TASK_RECURRENCES, TASK_RECURRENCE_LABELS } from '@/domain/tasks/recurrence'
 import { TASK_PRIORITIES, TASK_STATUSES } from '@/domain/tasks/task'
+import { onFormSubmit } from '../../shared/formSubmit'
 import { toDateInputValue } from '../../shared/format'
 import { SectionHeading } from '../../shared/headings'
 import { useBoardStore } from '../BoardStoreProvider'
@@ -70,7 +71,7 @@ function TaskForm({
     update(task.id, changedTaskFields(opened, formData), closeTask)
 
   return (
-    <form action={submit} className="flex flex-col gap-4">
+    <form onSubmit={onFormSubmit(submit)} className="flex flex-col gap-4">
       <fieldset disabled={readOnly} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="task-title">Title</Label>

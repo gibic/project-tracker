@@ -192,4 +192,27 @@ test.describe('Note editor', () => {
     await expect(page.getByRole('option')).toHaveCount(0)
     expect(await text()).toBe('[[launch pl]]')
   })
+
+  test('keeps the title, tags and body when its save never reaches the server', async () => {
+    await newNote(`Offline ${stamp}`)
+    await page.keyboard.type('Written while offline')
+    await page.getByLabel('Tags').fill('draft, offline')
+    await page.route(
+      '**/notes/new',
+      (route) => (route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback()),
+      { times: 1 },
+    )
+    await page.getByRole('button', { name: 'Create note' }).click()
+
+    await expect(page.locator('form').getByRole('alert')).toContainText('reach the server')
+    await expect(page.getByLabel('Title')).toHaveValue(`Offline ${stamp}`)
+    await expect(page.getByLabel('Tags')).toHaveValue('draft, offline')
+    expect(await text()).toBe('Written while offline')
+
+    // Saving again (now online) creates the note with everything that was typed.
+    await save()
+    await expect(page.getByRole('heading', { name: `Offline ${stamp}` })).toBeVisible()
+    await expect(page.getByRole('article')).toContainText('Written while offline')
+    await expect(page.getByRole('link', { name: '#offline' })).toBeVisible()
+  })
 })

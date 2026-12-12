@@ -125,6 +125,31 @@ test.describe('Workspace', () => {
     await expect(page.getByLabel('Name')).toHaveValue('Never saved')
   })
 
+  test('keeps a task edit in its dialog when the save never reaches the server', async () => {
+    const { project, card } = await openOwnBoard('Edit lost')
+    await card.click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await expect(dialog.getByLabel('Title')).toHaveValue('Stays put')
+    await page.route(
+      `**/projects/${project.id}`,
+      (route) => (route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback()),
+      { times: 1 },
+    )
+    await dialog.getByLabel('Title').fill('Edited while offline')
+    await dialog.getByLabel('Description').fill('Typed while offline')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('reach the server')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Title')).toHaveValue('Edited while offline')
+    await expect(dialog.getByLabel('Description')).toHaveValue('Typed while offline')
+
+    // Nothing was lost on the way, so saving again (now online) works and closes the dialog.
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('region', { name: 'To do' }).getByText('Edited while offline')).toBeVisible()
+  })
+
   test('searches and creates tasks from the command palette', async () => {
     const palette = page.getByRole('dialog', { name: 'Command palette' })
 
