@@ -24,12 +24,12 @@ const pullRequestPayload = z.object({
   repository: z.object({ full_name: z.string() }),
   pull_request: z.object({
     number: z.number().int().positive(),
-    html_url: z.string().url(),
     title: z.string(),
     body: z.string().nullable().optional(),
     state: z.enum(['open', 'closed']),
     merged: z.boolean().nullable().optional(),
     head: z.object({ ref: z.string() }),
+    author_association: z.string(),
   }),
 })
 
@@ -38,15 +38,18 @@ export const parsePullRequestEvent = (payload: unknown): PullRequestEvent | null
   const parsed = pullRequestPayload.safeParse(payload)
   if (!parsed.success) return null
   const { action, repository, pull_request: pr } = parsed.data
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository.full_name)) return null
   return {
     action,
     repo: repository.full_name,
     number: pr.number,
-    url: pr.html_url,
+    // Built here instead of taken from the payload, so the stored link can only point at GitHub.
+    url: `https://github.com/${repository.full_name}/pull/${pr.number}`,
     title: pr.title,
     body: pr.body ?? '',
     branch: pr.head.ref,
     state: pr.state,
     merged: pr.merged === true,
+    authorAssociation: pr.author_association,
   }
 }

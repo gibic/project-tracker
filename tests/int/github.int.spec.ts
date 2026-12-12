@@ -7,7 +7,7 @@ import type { User } from '@/payload-types'
 
 import { POST } from '@/app/(integrations)/webhooks/github/route'
 import { createProject } from '@/application/projects/useCases'
-import { createTask } from '@/application/tasks/useCases'
+import { createTask, moveTask, updateTask } from '@/application/tasks/useCases'
 import { createAppContext } from '@/infrastructure/container'
 import config from '@/payload.config'
 
@@ -38,8 +38,8 @@ const deliver = (event: string, body: unknown, { secret = SECRET, signature }: {
   )
 }
 
-const pullRequest = (taskIds: string[], overrides: Record<string, unknown> = {}) => ({
-  action: 'opened',
+const pullRequest = (taskIds: string[], overrides: Record<string, unknown> = {}, action = 'opened') => ({
+  action,
   repository: { full_name: 'gibic/laci-api' },
   pull_request: {
     number: 42,
@@ -49,6 +49,7 @@ const pullRequest = (taskIds: string[], overrides: Record<string, unknown> = {})
     state: 'open',
     merged: false,
     head: { ref: 'feat/tags' },
+    author_association: 'OWNER',
     ...overrides,
   },
 })
@@ -95,7 +96,12 @@ describe('GitHub webhook route', () => {
       pullRequests: [{ repo: 'gibic/laci-api', number: 42, state: 'open', title: 'Add tags' }],
     })
 
-    const merged = await deliver('pull_request', pullRequest([task.id], { state: 'closed', merged: true }), {})
+    // Ordinary edits and moves keep the links.
+    await updateTask(owner, task.id, { title: 'Add tags v2' })
+    await moveTask(owner, { taskId: task.id, status: 'in_progress' })
+    expect((await owner.tasks.findById(task.id))?.pullRequests).toHaveLength(1)
+
+    const merged = await deliver('pull_request', pullRequest([task.id], { state: 'closed', merged: true }, 'closed'))
     expect((await merged.json()).tasks).toEqual([{ taskId: task.id, result: 'completed' }])
     const saved = await owner.tasks.findById(task.id)
     expect(saved).toMatchObject({ status: 'done', pullRequests: [{ number: 42, state: 'merged' }] })
@@ -105,7 +111,7 @@ describe('GitHub webhook route', () => {
   it("never touches another user's task", async () => {
     const theirs = await createProject(other, { name: 'Theirs', repo: 'gibic/laci-api' })
     const task = await createTask(other, { projectId: theirs.id, title: 'Private' })
-    const response = await deliver('pull_request', pullRequest([task.id], { state: 'closed', merged: true }))
+    const response = await deliver('pull_request', pullRequest([task.id], { state: 'closed', merged: true }, 'closed'))
     expect((await response.json()).tasks).toEqual([{ taskId: task.id, result: 'skipped', reason: 'no such task' }])
     expect(await other.tasks.findById(task.id)).toMatchObject({ status: 'todo', pullRequests: [] })
   })
@@ -114,6 +120,8 @@ describe('GitHub webhook route', () => {
     const body = pullRequest(['1'])
     expect((await deliver('pull_request', body, { secret: 'wrong' })).status).toBe(401)
     expect((await deliver('pull_request', body, { signature: 'sha256=00' })).status).toBe(401)
+    const unsigned = new Request('http://localhost/webhooks/github', { method: 'POST', body: '{}', headers: { 'x-github-event': 'pull_request' } })
+    expect((await POST(unsigned)).status).toBe(401)
     expect((await deliver('ping', { zen: 'hi' })).status).toBe(200)
     expect((await deliver('issues', { action: 'opened' })).status).toBe(202)
     delete process.env.GITHUB_WEBHOOK_SECRET

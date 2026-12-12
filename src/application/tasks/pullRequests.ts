@@ -26,14 +26,23 @@ export interface PullRequestEvent {
   /** GitHub's own state: open or closed. */
   state: 'open' | 'closed'
   merged: boolean
+  /** GitHub's `author_association` of the pull request's author, e.g. OWNER or CONTRIBUTOR. */
+  authorAssociation: string
 }
+
+/**
+ * Authors whose pull requests may touch tasks: people with write access to the repository.
+ * On a public repository anyone can open a pull request with any title, and the title is stored on
+ * the task and shown to agents, so pull requests from outside contributors and bots are ignored.
+ */
+export const TRUSTED_AUTHORS = ['OWNER', 'MEMBER', 'COLLABORATOR'] as const
 
 /** Actions that can add a reference or change the pull request's state. Others (labels, reviews, pushes) are ignored. */
 export const HANDLED_ACTIONS = ['opened', 'reopened', 'edited', 'ready_for_review', 'closed'] as const
 
 export type PullRequestOutcome =
   | { taskId: ID; result: 'linked'; state: PullRequestState }
-  /** Linked, and the task moved to done because the pull request was merged. */
+  /** Linked, and the task moved to done because the pull request was just merged. */
   | { taskId: ID; result: 'completed' }
   | { taskId: ID; result: 'skipped'; reason: string }
 
@@ -43,14 +52,25 @@ const linkState = (event: PullRequestEvent): PullRequestState =>
 /**
  * Links the pull request to every task it references (`tracker-task:<id>` in the title,
  * description or branch name) whose project repo is the pull request's repository.
- * A merged pull request also moves those tasks to done: merging is the owner's approval.
- * Each task is handled on its own, so one failure does not stop the others.
+ * The merge itself (a `closed` event with `merged`) also moves those tasks to done: merging is the
+ * owner's approval. Later events on a merged pull request (an edited description, say) only refresh
+ * the link, so adding a reference after the merge cannot finish a task.
+ * Each task is handled on its own: a failure is reported for that task and the others go on.
  */
 export const applyPullRequestEvent = async (
   ctx: AppContext,
   event: PullRequestEvent,
 ): Promise<PullRequestOutcome[]> => {
   if (!(HANDLED_ACTIONS as readonly string[]).includes(event.action)) return []
+  const references = findTaskReferences(event.title, event.body, event.branch)
+  if (!(TRUSTED_AUTHORS as readonly string[]).includes(event.authorAssociation)) {
+    return references.map((taskId) => ({
+      taskId,
+      result: 'skipped' as const,
+      reason: `the author (${event.authorAssociation.toLowerCase()}) does not have write access to the repository`,
+    }))
+  }
+  const justMerged = event.action === 'closed' && event.merged
 
   const link: PullRequestLink = {
     repo: event.repo.toLowerCase(),
@@ -61,7 +81,7 @@ export const applyPullRequestEvent = async (
   }
   const outcomes: PullRequestOutcome[] = []
 
-  for (const taskId of findTaskReferences(event.title, event.body, event.branch)) {
+  for (const taskId of references) {
     const task = await ctx.tasks.findById(taskId)
     if (!task) {
       outcomes.push({ taskId, result: 'skipped', reason: 'no such task' })
@@ -80,15 +100,19 @@ export const applyPullRequestEvent = async (
 
     try {
       await ctx.tasks.updatePullRequests(task.id, (links) => upsertPullRequest(links, link))
-      if (link.state === 'merged' && task.status !== 'done') {
+      if (justMerged && task.status !== 'done') {
         await updateTask(ctx, task.id, { status: 'done' })
         outcomes.push({ taskId, result: 'completed' })
       } else {
         outcomes.push({ taskId, result: 'linked', state: link.state })
       }
     } catch (error) {
-      if (!isDomainError(error)) throw error
-      outcomes.push({ taskId, result: 'skipped', reason: error.message })
+      if (isDomainError(error)) {
+        outcomes.push({ taskId, result: 'skipped', reason: error.message })
+      } else {
+        console.error('[github-webhook] task', taskId, error)
+        outcomes.push({ taskId, result: 'skipped', reason: 'unexpected error; see the server log' })
+      }
     }
   }
   return outcomes

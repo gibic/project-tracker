@@ -75,6 +75,7 @@ describe('applyPullRequestEvent', () => {
       branch: 'feat/tags',
       state: 'open',
       merged: false,
+      authorAssociation: 'OWNER',
       ...overrides,
     })
     return { ...env, project, task, event }
@@ -102,6 +103,49 @@ describe('applyPullRequestEvent', () => {
     expect(saved.pullRequests[0]).toMatchObject({ state: 'merged', title: 'Add tags (final)' })
     // GitHub retries deliveries: a repeat only refreshes the link.
     expect(await applyPullRequestEvent(ctx, merged)).toEqual([{ taskId: task.id, result: 'linked', state: 'merged' }])
+  })
+
+  it('does not finish a task referenced only after the merge', async () => {
+    const { ctx, task, event, store } = await setup()
+    // GitHub sends `edited` with merged: true when a merged pull request's description changes.
+    const edited = event({ action: 'edited', state: 'closed', merged: true })
+    expect(await applyPullRequestEvent(ctx, edited)).toEqual([{ taskId: task.id, result: 'linked', state: 'merged' }])
+    expect(store.tasks.get(task.id)).toMatchObject({ status: 'review', pullRequests: [{ state: 'merged' }] })
+  })
+
+  it('ignores pull requests from authors without write access', async () => {
+    const { ctx, task, event, store } = await setup()
+    for (const authorAssociation of ['CONTRIBUTOR', 'NONE', 'FIRST_TIME_CONTRIBUTOR']) {
+      const outcomes = await applyPullRequestEvent(ctx, event({ action: 'closed', state: 'closed', merged: true, authorAssociation }))
+      expect(outcomes).toEqual([{ taskId: task.id, result: 'skipped', reason: expect.stringMatching(/write access/) }])
+    }
+    expect(store.tasks.get(task.id)).toMatchObject({ status: 'review', pullRequests: [] })
+  })
+
+  it('reports an unexpected failure on one task and goes on with the others', async () => {
+    const { ctx, project, task, event } = await setup()
+    const second = await createTask(ctx, { projectId: project.id, title: 'Second' })
+    const failing = {
+      ...ctx,
+      tasks: {
+        ...ctx.tasks,
+        updatePullRequests: async (id: string, change: Parameters<typeof ctx.tasks.updatePullRequests>[1]) => {
+          if (id === task.id) throw new Error('database went away')
+          return ctx.tasks.updatePullRequests(id, change)
+        },
+      },
+    }
+    const error = console.error
+    console.error = () => {}
+    try {
+      const outcomes = await applyPullRequestEvent(failing, event({ body: `tracker-task:${task.id} tracker-task:${second.id}` }))
+      expect(outcomes).toEqual([
+        { taskId: task.id, result: 'skipped', reason: 'unexpected error; see the server log' },
+        { taskId: second.id, result: 'linked', state: 'open' },
+      ])
+    } finally {
+      console.error = error
+    }
   })
 
   it('records a pull request closed without merging, and leaves the status', async () => {
@@ -163,12 +207,13 @@ describe('GitHub webhook plumbing', () => {
       repository: { full_name: 'gibic/laci-api' },
       pull_request: {
         number: 12,
-        html_url: 'https://github.com/gibic/laci-api/pull/12',
+        html_url: 'javascript:alert(1)',
         title: 'Add tags',
         body: null,
         state: 'closed',
         merged: true,
         head: { ref: 'feat/tags' },
+        author_association: 'OWNER',
       },
     })
     expect(event).toEqual({
@@ -181,7 +226,10 @@ describe('GitHub webhook plumbing', () => {
       branch: 'feat/tags',
       state: 'closed',
       merged: true,
+      authorAssociation: 'OWNER',
     })
     expect(parsePullRequestEvent({ zen: 'hi' })).toBeNull()
+    const weirdRepo = { action: 'opened', repository: { full_name: 'a/b"><script>' }, pull_request: {} }
+    expect(parsePullRequestEvent(weirdRepo)).toBeNull()
   })
 })

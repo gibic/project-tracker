@@ -13,13 +13,23 @@ import { createAppContext } from '@/infrastructure/container'
  * Recent Deliveries, which is where to look when a task was not updated.
  */
 
+/** GitHub caps webhook payloads at 25 MB. */
+const MAX_BODY_BYTES = 25 * 1024 * 1024
+
 export const POST = async (request: Request): Promise<Response> => {
   const secret = process.env.GITHUB_WEBHOOK_SECRET
   // Off unless configured: no hint that the endpoint exists.
   if (!secret) return new Response('Not found', { status: 404 })
 
+  // Cheap checks first, so an unsigned or oversized request is refused before its body is read.
+  const signature = request.headers.get('x-hub-signature-256')
+  if (!signature) return Response.json({ error: 'invalid signature' }, { status: 401 })
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
+    return Response.json({ error: 'body too large' }, { status: 413 })
+  }
+
   const rawBody = await request.text()
-  if (!isValidSignature(secret, rawBody, request.headers.get('x-hub-signature-256'))) {
+  if (!isValidSignature(secret, rawBody, signature)) {
     return Response.json({ error: 'invalid signature' }, { status: 401 })
   }
 
