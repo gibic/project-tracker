@@ -6,6 +6,7 @@ import { toDateInputValue } from '../shared/format'
 export const taskFormValues = (task: Task) => ({
   title: task.title,
   description: task.description,
+  acceptanceCriteria: task.acceptanceCriteria,
   status: task.status as string,
   priority: task.priority as string,
   dueDate: toDateInputValue(task.dueDate),

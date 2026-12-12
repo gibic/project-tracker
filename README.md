@@ -108,10 +108,22 @@ Tools:
 | Area | Tools |
 | --- | --- |
 | Overview | `get_dashboard`, `search` |
-| Projects | `list_projects`, `get_project`, `create_project`, `update_project`, `set_project_archived`, `delete_project` |
-| Tasks | `create_task`, `update_task`, `move_task`, `delete_task` |
+| Projects | `list_projects`, `get_project`, `create_project`, `update_project`, `set_project_archived`, `delete_project`\* |
+| Tasks | `get_task_brief`, `create_task`, `update_task`, `move_task`, `delete_task`\* |
 | Checklists | `add_checklist_item`, `update_checklist_item`, `move_checklist_item`, `delete_checklist_item` |
-| Notes | `list_notes`, `list_tags`, `get_note`, `create_note`, `update_note`, `delete_note` |
+| Notes | `list_notes`, `list_tags`, `get_note`, `create_note`, `update_note`, `delete_note`\* |
+
+\* Only with `MCP_ALLOW_DELETE=true`.
+
+### Agent permissions
+
+By default agents cannot finish or delete anything. They move finished tasks to **Review**, and you check the work and move it to Done in the workspace. The delete tools for projects, tasks and notes are not offered. Set `MCP_ALLOW_DONE=true` and/or `MCP_ALLOW_DELETE=true` to change that; the setting applies to every client (connectors and API keys alike).
+
+### Handing a task to an agent
+
+`get_task_brief` returns everything an agent needs to start a task: the description, the acceptance criteria ("Done when" in the task dialog), the project's repository, spec notes (each cut at 20,000 characters; `get_note` has the rest), other linked notes, and a readiness check. A task is ready when it has a description and acceptance criteria; the repo and a spec are optional. Spec notes are ordinary notes tagged `spec`, linked to the task or to its project. The brief also gives a reference such as `tracker-task:73` for the agent to put in its pull request.
+
+To make coding agents use it, add the snippet in [docs/agent-handoff.md](docs/agent-handoff.md) to the `CLAUDE.md` of each project repository.
 
 The endpoint accepts `Authorization: Bearer <token>`, where the token is one of these:
 

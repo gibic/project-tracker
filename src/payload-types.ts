@@ -137,6 +137,10 @@ export interface Project {
   id: number;
   name: string;
   description?: string | null;
+  /**
+   * Code repository for this project, as owner/name or a URL. Included in task briefs.
+   */
+  repo?: string | null;
   color: 'slate' | 'red' | 'amber' | 'emerald' | 'sky' | 'violet' | 'pink';
   status: 'active' | 'archived';
   tasks?: {
@@ -156,6 +160,10 @@ export interface Task {
   id: number;
   title: string;
   description?: string | null;
+  /**
+   * What "done" means for this task (markdown). Agents check their work against it.
+   */
+  acceptanceCriteria?: string | null;
   project: number | Project;
   status: 'todo' | 'in_progress' | 'review' | 'done';
   priority: 'low' | 'medium' | 'high' | 'urgent';
@@ -392,6 +400,7 @@ export interface PayloadMigration {
 export interface ProjectsSelect<T extends boolean = true> {
   name?: T;
   description?: T;
+  repo?: T;
   color?: T;
   status?: T;
   tasks?: T;
@@ -406,6 +415,7 @@ export interface ProjectsSelect<T extends boolean = true> {
 export interface TasksSelect<T extends boolean = true> {
   title?: T;
   description?: T;
+  acceptanceCriteria?: T;
   project?: T;
   status?: T;
   priority?: T;

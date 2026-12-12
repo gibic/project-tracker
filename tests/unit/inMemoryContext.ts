@@ -81,7 +81,10 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
       return listTasks(filter)
     },
     async listSummaries(filter = {}) {
-      return listTasks(filter).map(({ description: _description, checklist: _checklist, ...summary }) => summary)
+      return listTasks(filter).map(
+        ({ description: _description, acceptanceCriteria: _acceptanceCriteria, checklist: _checklist, ...summary }) =>
+          summary,
+      )
     },
     async countByStatus(projectIds) {
       const counts: Record<string, StatusCounts> = {}

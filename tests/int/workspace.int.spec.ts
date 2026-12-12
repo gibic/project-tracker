@@ -15,6 +15,7 @@ import {
   updateChecklistItem,
   updateTask,
 } from '@/application/tasks/useCases'
+import { getTaskBrief } from '@/application/tasks/brief'
 import { NotFoundError, ValidationError } from '@/domain/shared/errors'
 import { createAppContext } from '@/infrastructure/container'
 import config from '@/payload.config'
@@ -113,6 +114,42 @@ describe('Payload repositories', () => {
     expect(moved.completedAt).toBeInstanceOf(Date)
     expect(board.tasks.find((t) => t.id === c.id)?.dueDate?.toISOString()).toBe('2026-12-24T12:00:00.000Z')
     expect(board.project.progress).toMatchObject({ total: 3, done: 1 })
+  })
+
+  it('stores acceptance criteria and the project repo, and builds a brief from real notes', async () => {
+    const project = await createProject(alice, { name: 'Brief', repo: 'gibic/laci-api' })
+    const task = await createTask(alice, {
+      projectId: project.id,
+      title: 'Add tags',
+      description: 'Tag bookmarks',
+      acceptanceCriteria: '- filter by tag',
+    })
+    await createNote(alice, { title: 'Brief spec', body: '## Tags\n\nLowercase only.', tags: ['spec'], projectIds: [project.id] })
+
+    const brief = await getTaskBrief(alice, task.id)
+    expect(brief.project.repo).toBe('gibic/laci-api')
+    expect(brief.task.acceptanceCriteria).toBe('- filter by tag')
+    expect(brief.specs[0].body).toBe('## Tags\n\nLowercase only.')
+    expect(brief.readiness.ready).toBe(true)
+
+    // Summaries skip the heavy fields.
+    const [summary] = await alice.tasks.listSummaries({ ids: [task.id] })
+    expect(summary).not.toHaveProperty('acceptanceCriteria')
+  })
+
+  it('refuses admin values that would make later updates fail', async () => {
+    const project = await createProject(alice, { name: 'Admin limits' })
+    const task = await createTask(alice, { projectId: project.id, title: 'Long' })
+    const asAlice = { user: users[0], overrideAccess: false }
+
+    await expect(
+      payload.update({ collection: 'projects', id: Number(project.id), data: { repo: 'github.com/gibic/x' }, ...asAlice }),
+    ).rejects.toThrow()
+    await expect(
+      payload.update({ collection: 'tasks', id: Number(task.id), data: { acceptanceCriteria: 'x'.repeat(5001) }, ...asAlice }),
+    ).rejects.toThrow()
+    // Valid values still save.
+    await payload.update({ collection: 'projects', id: Number(project.id), data: { repo: 'gibic/x' }, ...asAlice })
   })
 
   it('counts tasks per status in SQL, scoped to the owner', async () => {

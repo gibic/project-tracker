@@ -1,6 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
-import { PROJECT_COLORS, PROJECT_STATUSES } from '@/domain/projects/project'
+import { parseRepo, PROJECT_COLORS, PROJECT_STATUSES } from '@/domain/projects/project'
+import { ValidationError } from '@/domain/shared/errors'
 import { authenticated, ownedByUser } from '../access'
 import { ownerField } from '../fields/owner'
 
@@ -19,7 +20,23 @@ export const Projects: CollectionConfig = {
   },
   fields: [
     { name: 'name', type: 'text', required: true, maxLength: 80 },
-    { name: 'description', type: 'textarea' },
+    // Same limits as `validateProjectInput`: a longer value saved here would make every later update fail.
+    { name: 'description', type: 'textarea', maxLength: 2000 },
+    {
+      name: 'repo',
+      type: 'text',
+      maxLength: 200,
+      validate: (value: unknown) => {
+        try {
+          parseRepo(value)
+          return true
+        } catch (error) {
+          if (error instanceof ValidationError) return error.message
+          throw error
+        }
+      },
+      admin: { description: 'Code repository for this project, as owner/name or a URL. Included in task briefs.' },
+    },
     {
       name: 'color',
       type: 'select',

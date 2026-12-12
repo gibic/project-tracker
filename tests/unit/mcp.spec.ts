@@ -184,4 +184,55 @@ describe('mcp server', () => {
     expect(mcpPolicyFromEnv({ MCP_ALLOW_DONE: '1', MCP_ALLOW_DELETE: 'yes' })).toEqual({ allowDone: false, allowDelete: false })
     expect(mcpPolicyFromEnv({ MCP_ALLOW_DONE: 'true', MCP_ALLOW_DELETE: 'true' })).toEqual({ allowDone: true, allowDelete: true })
   })
+
+  it('returns a task brief with how to work on it', async () => {
+    const { call } = setup()
+    const project = (await call('create_project', { name: 'API', repo: 'gibic/laci-api' })).data
+    expect(project.repo).toBe('gibic/laci-api')
+    const task = (
+      await call('create_task', {
+        projectId: project.id,
+        title: 'Add tags',
+        description: 'Tag bookmarks',
+        acceptanceCriteria: '- filter by tag',
+      })
+    ).data
+    await call('create_note', { title: 'Spec', body: 'Details', tags: ['spec'], projectIds: [project.id] })
+
+    const brief = (await call('get_task_brief', { taskId: task.id })).data
+    expect(brief).toMatchObject({
+      reference: `tracker-task:${task.id}`,
+      project: { repo: 'gibic/laci-api' },
+      task: { acceptanceCriteria: '- filter by tag' },
+      readiness: { ready: true, missing: [], notSet: [] },
+    })
+    expect(brief.specs.map((n: { body: string }) => n.body)).toEqual(['Details'])
+    expect(brief.howToWork.at(-1)).toMatch(/move the task to review/)
+    expect(brief.howToWork.join(' ')).toContain(`tracker-task:${task.id}`)
+
+    const cleared = (await call('update_task', { taskId: task.id, acceptanceCriteria: '' })).data
+    expect(cleared.acceptanceCriteria).toBe('')
+    const vague = (await call('get_task_brief', { taskId: task.id })).data
+    expect(vague.readiness.missing).toEqual(['acceptanceCriteria'])
+    expect(vague.howToWork[0]).toMatch(/Ask the owner/)
+  })
+
+  it('refuses a repo that is neither owner/name nor a URL', async () => {
+    const { call } = setup()
+    const result = await call('create_project', { name: 'Bad', repo: 'not a repo' })
+    expect(result).toMatchObject({ isError: true, text: expect.stringMatching(/repo/) })
+  })
+
+  it('warns agents about archived projects and tasks already in review', async () => {
+    const { call } = setup()
+    const project = (await call('create_project', { name: 'Old' })).data
+    const task = (await call('create_task', { projectId: project.id, title: 'T', status: 'review' })).data
+    const inReview = (await call('get_task_brief', { taskId: task.id })).data
+    expect(inReview.howToWork.join(' ')).toMatch(/already in review/)
+
+    await call('set_project_archived', { projectId: project.id, archived: true })
+    const archived = (await call('get_task_brief', { taskId: task.id })).data
+    expect(archived.howToWork[0]).toMatch(/archived/)
+    expect(archived.howToWork.join(' ')).toMatch(/do not write them yourself/)
+  })
 })

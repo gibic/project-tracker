@@ -57,6 +57,7 @@ const recurIfCompleted = async (ctx: AppContext, previous: TaskStatus, task: Tas
       projectId: task.projectId,
       title: task.title,
       description: task.description,
+      acceptanceCriteria: task.acceptanceCriteria,
       priority: task.priority,
       recurrence: task.recurrence,
       checklist: resetChecklist(task.checklist, newIds(task.checklist.length)),

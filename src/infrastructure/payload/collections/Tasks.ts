@@ -28,7 +28,14 @@ export const Tasks: CollectionConfig = {
   indexes: [{ fields: ['project', 'status', 'position'] }, { fields: ['project', 'status', 'completedAt'] }],
   fields: [
     { name: 'title', type: 'text', required: true, maxLength: 200 },
-    { name: 'description', type: 'textarea' },
+    // Same limits as `validateTaskInput`: a longer value saved here would make every later update fail.
+    { name: 'description', type: 'textarea', maxLength: 5000 },
+    {
+      name: 'acceptanceCriteria',
+      type: 'textarea',
+      maxLength: 5000,
+      admin: { description: 'What "done" means for this task (markdown). Agents check their work against it.' },
+    },
     {
       name: 'project',
       type: 'relationship',

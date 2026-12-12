@@ -12,6 +12,7 @@ import {
   updateProject,
 } from '@/application/projects/useCases'
 import { search } from '@/application/search/useCases'
+import { getTaskBrief } from '@/application/tasks/brief'
 import {
   addChecklistItem,
   createTask,
@@ -468,5 +469,60 @@ describe('search', () => {
     expect(tasksOnly.tasks).toHaveLength(2)
     expect(await search(ctx, { query: '  ?! ' })).toEqual({ projects: [], tasks: [], notes: [] })
     await expect(search(ctx, { query: 'x', limit: 500 })).rejects.toThrow(ValidationError)
+  })
+})
+
+describe('task brief', () => {
+  it('gathers the task, repo and spec notes, task specs first', async () => {
+    const { ctx, project } = await setup()
+    await updateProject(ctx, project.id, { repo: 'gibic/laci-api' })
+    const task = await createTask(ctx, {
+      projectId: project.id,
+      title: 'Add tags',
+      description: 'Let users tag bookmarks',
+      acceptanceCriteria: '- tags filter works',
+    })
+    await createNote(ctx, { title: 'API spec', body: 'Project-wide spec', tags: ['spec'], projectIds: [project.id] })
+    await createNote(ctx, { title: 'Tag spec', body: 'Tag details', tags: ['spec'], taskIds: [task.id] })
+    await createNote(ctx, { title: 'Ideas', body: 'Maybe colors', taskIds: [task.id] })
+
+    const brief = await getTaskBrief(ctx, task.id)
+    expect(brief.reference).toBe(`tracker-task:${task.id}`)
+    expect(brief.project).toMatchObject({ name: 'Launch', repo: 'gibic/laci-api' })
+    expect(brief.task.acceptanceCriteria).toBe('- tags filter works')
+    expect(brief.specs.map((n) => [n.title, n.body, n.truncated])).toEqual([
+      ['Tag spec', 'Tag details', false],
+      ['API spec', 'Project-wide spec', false],
+    ])
+    expect(brief.relatedNotes.map((n) => n.title)).toEqual(['Ideas'])
+    expect(brief.readiness).toEqual({ ready: true, missing: [], notSet: [] })
+
+    const [summary] = await ctx.tasks.listSummaries({ ids: [task.id] })
+    expect(summary).not.toHaveProperty('acceptanceCriteria')
+  })
+
+  it('says what is missing before an agent starts', async () => {
+    const { ctx, project } = await setup()
+    const task = await createTask(ctx, { projectId: project.id, title: 'Vague' })
+    expect((await getTaskBrief(ctx, task.id)).readiness).toEqual({
+      ready: false,
+      missing: ['description', 'acceptanceCriteria'],
+      notSet: ['repo', 'spec'],
+    })
+    await expect(getTaskBrief(ctx, '404')).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  it('carries acceptance criteria to the next occurrence of a repeating task', async () => {
+    const { ctx, project } = await setup()
+    const task = await createTask(ctx, {
+      projectId: project.id,
+      title: 'Weekly backup check',
+      acceptanceCriteria: 'Restore works',
+      recurrence: 'weekly',
+    })
+    await updateTask(ctx, task.id, { status: 'done' })
+    const board = await getProjectBoard(ctx, project.id)
+    const next = board.tasks.find((t) => t.status === 'todo')
+    expect(next?.acceptanceCriteria).toBe('Restore works')
   })
 })

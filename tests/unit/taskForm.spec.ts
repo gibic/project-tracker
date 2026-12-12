@@ -9,6 +9,7 @@ const task: Task = {
   projectId: '1',
   title: 'Water plants',
   description: 'Balcony',
+  acceptanceCriteria: '',
   status: 'todo',
   priority: 'medium',
   dueDate: new Date('2026-12-11T12:00:00.000Z'),

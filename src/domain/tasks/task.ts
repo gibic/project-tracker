@@ -26,6 +26,8 @@ export interface Task {
   projectId: ID
   title: string
   description: string
+  /** What "done" means for this task, as markdown (usually a list). Agents check their work against it. */
+  acceptanceCriteria: string
   status: TaskStatus
   priority: TaskPriority
   dueDate: Date | null
@@ -41,11 +43,12 @@ export interface Task {
 }
 
 /** A task without its heavy fields, for lists that can grow without bound. */
-export type TaskSummary = Omit<Task, 'description' | 'checklist'>
+export type TaskSummary = Omit<Task, 'description' | 'acceptanceCriteria' | 'checklist'>
 
 export interface TaskInput {
   title: string
   description: string
+  acceptanceCriteria: string
   priority: TaskPriority
   dueDate: Date | null
   recurrence: TaskRecurrence | null
@@ -78,6 +81,7 @@ const parseDueDate = (value: unknown): Date | null => {
 export const validateTaskInput = (input: Partial<Record<keyof TaskInput, unknown>>): TaskInput => ({
   title: requireText(input.title, 'title', { max: 200 }),
   description: optionalText(input.description, 'description', 5000),
+  acceptanceCriteria: optionalText(input.acceptanceCriteria, 'acceptanceCriteria', 5000),
   priority:
     input.priority === undefined ? 'medium' : oneOf(input.priority, TASK_PRIORITIES, 'priority'),
   dueDate: parseDueDate(input.dueDate),
