@@ -74,8 +74,10 @@ export const createPayloadProjectRepository = (scope: RepositoryScope): ProjectR
     // instead of landing between the two deletes and being left with no project.
     async deleteWithTasks(id) {
       await withRowLock(scope, 'projects', id, async (inTransaction) => {
-        // A bulk delete reports per-document failures in `errors` instead of throwing. A database
-        // error also aborts the transaction, so Payload throws anyway; this catches the rest (hooks).
+        // A bulk delete reports per-document failures (such as a hook error) in `errors` instead of
+        // throwing. A database error aborts the transaction, so Payload throws anyway. For the rest,
+        // stop here with a clear message: the project delete would fail on the remaining tasks anyway
+        // (tasks.project_id is NOT NULL), just with a raw database error.
         const { errors } = await payload.delete({
           collection: 'tasks',
           where: { project: { equals: toDbId(id) } },

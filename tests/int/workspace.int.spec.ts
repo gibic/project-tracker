@@ -324,37 +324,52 @@ describe('Payload repositories', () => {
     expect((await getProjectBoard(alice, project.id)).tasks[0]).toMatchObject({ title: 'Locked read', status: 'done' })
   })
 
-  // A trigger makes one delete fail part-way; the project and all its tasks must still be there.
-  // The project case guards the transaction in `deleteWithTasks`. The task case is behaviour coverage
-  // only: a database error aborts the transaction, so it also passed before that fix.
-  it.each([
-    ['the project', 'projects', 'id'],
-    ['one of its tasks', 'tasks', 'project_id'],
-  ])('deletes a project and its tasks all or nothing when deleting %s fails', async (_, table, column) => {
+  // A trigger makes the project delete fail after the tasks were deleted; the tasks must come back.
+  it('deletes a project and its tasks all or nothing when deleting the project fails', async () => {
     const project = await createProject(alice, { name: 'Atomic' })
     await Promise.all(['One', 'Two'].map((title) => createTask(alice, { projectId: project.id, title })))
     const db = (payload.db as unknown as PostgresAdapter).drizzle
-    const projectId = Number(project.id)
     await db.execute(
       sql.raw(`
         CREATE FUNCTION fail_atomic_delete() RETURNS trigger AS $$
           BEGIN RAISE EXCEPTION 'simulated delete failure'; END
         $$ LANGUAGE plpgsql;
-        CREATE TRIGGER fail_atomic_delete BEFORE DELETE ON ${table}
-          FOR EACH ROW WHEN (OLD.${column} = ${projectId}) EXECUTE FUNCTION fail_atomic_delete();
+        CREATE TRIGGER fail_atomic_delete BEFORE DELETE ON projects
+          FOR EACH ROW WHEN (OLD.id = ${Number(project.id)}) EXECUTE FUNCTION fail_atomic_delete();
       `),
     )
     try {
       await expect(deleteProject(alice, project.id)).rejects.toThrow()
     } finally {
-      await db.execute(
-        sql.raw(`DROP TRIGGER fail_atomic_delete ON ${table}; DROP FUNCTION fail_atomic_delete();`),
-      )
+      await db.execute(sql.raw(`DROP TRIGGER fail_atomic_delete ON projects; DROP FUNCTION fail_atomic_delete();`))
     }
 
     const board = await getProjectBoard(alice, project.id)
     expect(board.tasks.map((task) => task.title).sort()).toEqual(['One', 'Two'])
+    await deleteProject(alice, project.id)
+    await expect(getProjectBoard(alice, project.id)).rejects.toThrow(NotFoundError)
+  })
 
+  // Payload's bulk delete reports a failing hook in `errors` instead of throwing, and a JavaScript error
+  // leaves the transaction usable. The check on `errors` stops there with a clear message. Without it the
+  // project delete still fails (tasks.project_id is NOT NULL, its foreign key SET NULL) and everything
+  // rolls back, but with a raw database error.
+  it('keeps the project and its tasks when a task delete hook fails', async () => {
+    const project = await createProject(alice, { name: 'Hooked' })
+    const [, two] = await Promise.all(['One', 'Two'].map((title) => createTask(alice, { projectId: project.id, title })))
+    const hooks = payload.collections.tasks.config.hooks.beforeDelete
+    const failForTwo = ({ id }: { id: number | string }) => {
+      if (String(id) === two.id) throw new Error('simulated hook failure')
+    }
+    hooks.push(failForTwo)
+    try {
+      await expect(deleteProject(alice, project.id)).rejects.toThrow(/Could not delete 1 task/)
+    } finally {
+      hooks.splice(hooks.indexOf(failForTwo), 1)
+    }
+
+    const board = await getProjectBoard(alice, project.id)
+    expect(board.tasks.map((task) => task.title).sort()).toEqual(['One', 'Two'])
     await deleteProject(alice, project.id)
     await expect(getProjectBoard(alice, project.id)).rejects.toThrow(NotFoundError)
   })
