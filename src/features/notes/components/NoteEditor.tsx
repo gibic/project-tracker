@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import dynamic from 'next/dynamic'
+import { useRef, useState, useTransition } from 'react'
 
 import type { Note } from '@/domain/notes/note'
 import type { Project } from '@/domain/projects/project'
@@ -11,11 +12,17 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/utilities/ui'
 import { callAction } from '../../shared/callAction'
 import { previewNoteAction, saveNoteAction } from '../actions'
 import { NoteHtml } from './NoteHtml'
+
+// CodeMirror is only needed on this screen and only in the browser: keep it out of every other bundle.
+const MarkdownEditor = dynamic(() => import('../editor/MarkdownEditor').then((m) => m.MarkdownEditor), {
+  ssr: false,
+  loading: () => <Skeleton className="min-h-96 w-full" aria-hidden />,
+})
 
 export interface NoteEditorProps {
   note?: Note
@@ -25,6 +32,7 @@ export interface NoteEditorProps {
 }
 
 export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorProps) {
+  const formRef = useRef<HTMLFormElement>(null)
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<{ message: string; field?: string } | null>(null)
   const [body, setBody] = useState(note?.body ?? '')
@@ -64,7 +72,7 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
     .filter((group) => group.tasks.length > 0)
 
   return (
-    <form action={submit} className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    <form ref={formRef} action={submit} className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="note-title">Title</Label>
@@ -81,7 +89,7 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <Label htmlFor="note-body">Content</Label>
+            <Label id="note-body-label">Content</Label>
             <div className="flex gap-1 text-sm" role="tablist">
               {(['write', 'preview'] as const).map((value) => (
                 <button
@@ -100,22 +108,21 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
               ))}
             </div>
           </div>
-          {tab === 'write' ? (
-            <Textarea
-              id="note-body"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              rows={20}
-              className="min-h-96 font-mono text-sm"
-              placeholder={'Markdown supported. Link other notes with [[Note title]].'}
-            />
-          ) : (
+          <MarkdownEditor
+            initialValue={body}
+            onChange={setBody}
+            onSubmit={() => !pending && formRef.current?.requestSubmit()}
+            labelledBy="note-body-label"
+            placeholder={'Markdown supported. Link other notes with [[Note title]].'}
+            hidden={tab !== 'write'}
+          />
+          {tab === 'preview' && (
             <div className="min-h-96 rounded-md border px-4 py-3">
               {previewHtml ? <NoteHtml html={previewHtml} /> : <p className="text-sm text-muted-foreground">Rendering…</p>}
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            Headings, lists, checklists, quotes, links, **bold**, _italic_, `code`. Use [[Title]] to link notes.
+            Headings, lists, checklists, quotes, links, **bold**, _italic_, `code`. Type [[ to link a note. Shortcuts: Ctrl/⌘+B bold, I italic, E code, Ctrl/⌘+Enter save.
           </p>
         </div>
       </div>

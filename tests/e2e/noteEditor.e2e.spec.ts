@@ -1,0 +1,195 @@
+import { test, expect, type Locator, type Page } from '@playwright/test'
+
+import { cleanupTestUser, seedTestUser, testUser } from '../helpers/seedUser'
+
+const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000'
+
+test.describe.configure({ mode: 'serial' })
+
+test.describe('Note editor', () => {
+  let page: Page
+  let editor: Locator
+  const stamp = Date.now()
+  const targetTitle = `Launch plan ${stamp}`
+
+  /** The document: one line per row, without the placeholder. */
+  const text = () =>
+    editor.evaluate((el) =>
+      [...el.querySelectorAll('.cm-line')]
+        .map((line) => [...line.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains('cm-placeholder'))).map((n) => n.textContent).join(''))
+        .join('\n'),
+    )
+
+  const newNote = async (title: string) => {
+    await page.goto(`${baseURL}/notes/new`)
+    await page.getByLabel('Title').fill(title)
+    editor = page.getByRole('textbox', { name: 'Content' })
+    await editor.click()
+  }
+
+  const save = async (name = 'Create note') => {
+    await page.getByRole('button', { name }).click()
+    await expect(page.getByRole('article')).toBeVisible()
+  }
+
+  test.beforeAll(async ({ browser }) => {
+    await seedTestUser()
+    page = await (await browser.newContext()).newPage()
+    await page.goto(`${baseURL}/login`)
+    await page.getByLabel('Email').fill(testUser.email)
+    await page.getByLabel('Password').fill(testUser.password)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  })
+
+  test.afterAll(async () => {
+    await cleanupTestUser()
+  })
+
+  test('is a labelled text editor with a placeholder and syntax colouring', async () => {
+    await newNote(`Look ${stamp}`)
+    await expect(editor).toBeVisible()
+    await expect(page.locator('.cm-placeholder')).toContainText('Markdown supported')
+
+    await page.keyboard.type('# Heading')
+    await expect(page.locator('.cm-line').first()).toContainText('# Heading')
+    // The heading is styled by the markdown language, not left as plain text.
+    const weight = await page.locator('.cm-line span').filter({ hasText: 'Heading' }).first().evaluate((el) => getComputedStyle(el).fontWeight)
+    expect(Number(weight)).toBeGreaterThanOrEqual(600)
+  })
+
+  test('continues lists and quotes on Enter and ends them on a second Enter', async () => {
+    await newNote(`Lists ${stamp}`)
+    await page.keyboard.type('- one\ntwo\n\nthree\n1. first\nsecond\n\n- [ ] todo\nmore\n\n> quoted\nstill')
+    expect(await text()).toBe('- one\n- two\nthree\n1. first\n2. second\n- [ ] todo\n- [ ] more\n> quoted\n> still')
+
+    await save()
+    await expect(page.getByRole('article').getByRole('listitem')).toHaveCount(6) // "three" is a paragraph
+    await expect(page.getByRole('article').locator('blockquote')).toContainText('quoted')
+  })
+
+  test('Tab nests a list item and Shift+Tab brings it back', async () => {
+    await newNote(`Nesting ${stamp}`)
+    await page.keyboard.type('- parent\nchild')
+    await page.keyboard.press('Tab')
+    expect(await text()).toBe('- parent\n    - child')
+    await page.keyboard.press('Shift+Tab')
+    expect(await text()).toBe('- parent\n- child')
+    await page.keyboard.press('Tab')
+    await save()
+    await expect(page.getByRole('article').locator('ul ul > li')).toHaveText('child')
+  })
+
+  test('Tab outside a list moves focus on instead of trapping the keyboard', async () => {
+    await newNote(`Focus ${stamp}`)
+    await page.keyboard.type('just a paragraph')
+    await page.keyboard.press('Tab')
+    expect(await text()).toBe('just a paragraph')
+    await expect(page.getByLabel('Tags')).toBeFocused()
+  })
+
+  test('formats with Ctrl+B, Ctrl+I and Ctrl+E, and toggles them off', async () => {
+    await newNote(`Format ${stamp}`)
+    await page.keyboard.type('bold')
+    await page.keyboard.press('Shift+Home')
+    await page.keyboard.press('Control+b')
+    expect(await text()).toBe('**bold**')
+    await page.keyboard.press('Control+b')
+    expect(await text()).toBe('bold')
+
+    await page.keyboard.press('Control+b')
+    await page.keyboard.press('End')
+    await page.keyboard.type(' ')
+    await page.keyboard.press('Control+i')
+    await page.keyboard.type('slanted')
+    await page.keyboard.press('End')
+    await page.keyboard.type(' ')
+    await page.keyboard.press('Control+e')
+    await page.keyboard.type('code')
+    expect(await text()).toBe('**bold** _slanted_ `code`')
+
+    await save()
+    const article = page.getByRole('article')
+    await expect(article.locator('strong')).toHaveText('bold')
+    await expect(article.locator('em')).toHaveText('slanted')
+    await expect(article.locator('code')).toHaveText('code')
+  })
+
+  test('undoes and redoes typing, and keeps text and history across the Preview tab', async () => {
+    await newNote(`History ${stamp}`)
+    await page.keyboard.type('first line')
+    await page.getByRole('tab', { name: 'preview' }).click()
+    await expect(page.getByRole('paragraph').filter({ hasText: 'first line' })).toBeVisible()
+    await expect(editor).toBeHidden()
+
+    await page.getByRole('tab', { name: 'write' }).click()
+    await expect(editor).toBeVisible()
+    expect(await text()).toBe('first line')
+    await editor.click()
+    await page.keyboard.press('Control+z')
+    expect(await text()).toBe('')
+    await page.keyboard.press('Control+Shift+z')
+    expect(await text()).toBe('first line')
+  })
+
+  test('closes brackets and backticks as they are typed', async () => {
+    await newNote(`Brackets ${stamp}`)
+    await page.keyboard.type('a (b) [c] `d`')
+    expect(await text()).toBe('a (b) [c] `d`') // typing the closer steps over the inserted one
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.type('(')
+    expect(await text()).toBe('()')
+  })
+
+  test('saves with Ctrl+Enter, and the saved note reopens in the editor', async () => {
+    await newNote(targetTitle)
+    await page.keyboard.type('## Goals\n\nShip the editor.')
+    await page.keyboard.press('Control+Enter')
+    await expect(page.getByRole('heading', { name: targetTitle })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Goals' })).toBeVisible()
+
+    await page.getByRole('link', { name: 'Edit' }).click()
+    editor = page.getByRole('textbox', { name: 'Content' })
+    await expect(editor).toBeVisible()
+    expect(await text()).toBe('## Goals\n\nShip the editor.')
+    await editor.click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(' Done.')
+    await save('Save note')
+    await expect(page.getByText('Ship the editor. Done.')).toBeVisible()
+  })
+
+  test('suggests existing note titles after [[ and completes the link', async () => {
+    await newNote(`Linker ${stamp}`)
+    await page.keyboard.type('See [[launch pl')
+    const option = page.getByRole('option', { name: targetTitle })
+    await expect(option).toBeVisible()
+    expect(await text()).toBe('See [[launch pl]]') // closing brackets were added while typing
+
+    // CodeMirror ignores Enter for 75 ms after a popup opens, so a stray keystroke never accepts it.
+    await page.waitForTimeout(150)
+    await page.keyboard.press('Enter') // accepts the suggestion; no newline
+    expect(await text()).toBe(`See [[${targetTitle}]]`)
+    await page.keyboard.type(' for details')
+    await expect(page.locator('.cm-wikilink')).toHaveText(`[[${targetTitle}]]`)
+
+    await save()
+    await expect(page.getByRole('article').getByRole('link', { name: targetTitle })).toBeVisible()
+  })
+
+  test('shows no suggestion popup for titles that do not exist, and Escape dismisses it', async () => {
+    await newNote(`Quiet ${stamp}`)
+    await page.keyboard.type('[[zzzqqq')
+    await page.waitForTimeout(600) // longer than the lookup debounce
+    await expect(page.getByRole('option')).toHaveCount(0)
+
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.type('[[launch pl')
+    await expect(page.getByRole('option', { name: targetTitle })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('option')).toHaveCount(0)
+    expect(await text()).toBe('[[launch pl]]')
+  })
+})
