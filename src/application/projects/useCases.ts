@@ -57,8 +57,7 @@ export const setProjectArchived = async (ctx: AppContext, id: ID, archived: bool
  */
 export const deleteProject = async (ctx: AppContext, id: ID): Promise<void> => {
   await requireProject(ctx, id)
-  await ctx.tasks.deleteByProject(id)
-  await ctx.projects.delete(id)
+  await ctx.projects.deleteWithTasks(id)
 }
 
 /** The board shows only the most recently completed done tasks; older ones load on request. */

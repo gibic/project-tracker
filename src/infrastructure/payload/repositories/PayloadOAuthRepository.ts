@@ -14,6 +14,9 @@ import { fromDbId, toDate, toDbId } from './shared'
  */
 const asSystem = { overrideAccess: true, depth: 0 } as const
 
+/** Expired used-token rows deleted per token rotation; rotations happen far more often than rows expire. */
+const USED_TOKEN_PRUNE_BATCH = 100
+
 const toClient = (doc: ClientDoc): OAuthClient => ({
   id: fromDbId(doc.id),
   clientId: doc.clientId,
@@ -95,26 +98,63 @@ export const createPayloadOAuthRepository = (payload: Payload): OAuthRepository 
   },
 
   // Raw SQL: Payload's update reads then writes, so two token requests could both pass a check on the
-  // current hash. Here the check and the write are one statement.
-  async rotateTokens(id, current, tokens) {
+  // current hash. Here the check, the write and remembering the used credential are one statement, so
+  // the request that loses always finds the credential already remembered.
+  async rotateTokens(id, current, tokens, rememberUntil) {
     const db = (payload.db as unknown as PostgresAdapter).drizzle
-    const [column, value] =
-      'codeHash' in current ? ['code_hash', current.codeHash] : ['refresh_token_hash', current.refreshTokenHash]
+    const [column, kind, value] =
+      'codeHash' in current
+        ? ['code_hash', 'code', current.codeHash]
+        : ['refresh_token_hash', 'refresh', current.refreshTokenHash]
     const { rows } = await db.execute(sql`
-      UPDATE oauth_grants SET
-        code_hash = NULL,
-        code_expires_at = NULL,
-        access_token_hash = ${tokens.accessTokenHash},
-        access_token_expires_at = ${tokens.accessTokenExpiresAt.toISOString()},
-        refresh_token_hash = ${tokens.refreshTokenHash},
-        refresh_token_expires_at = ${tokens.refreshTokenExpiresAt.toISOString()},
-        updated_at = now()
-      WHERE id = ${toDbId(id)} AND ${sql.identifier(column)} = ${value}
-      RETURNING id
+      WITH rotated AS (
+        UPDATE oauth_grants SET
+          code_hash = NULL,
+          code_expires_at = NULL,
+          access_token_hash = ${tokens.accessTokenHash},
+          access_token_expires_at = ${tokens.accessTokenExpiresAt.toISOString()},
+          refresh_token_hash = ${tokens.refreshTokenHash},
+          refresh_token_expires_at = ${tokens.refreshTokenExpiresAt.toISOString()},
+          updated_at = now()
+        WHERE id = ${toDbId(id)} AND ${sql.identifier(column)} = ${value}
+        RETURNING id
+      ), remembered AS (
+        INSERT INTO oauth_used_tokens (grant_id, kind, token_hash, expires_at)
+        SELECT id, ${kind}::enum_oauth_used_tokens_kind, ${value}, ${rememberUntil.toISOString()}::timestamptz
+        FROM rotated
+      ), forgotten AS (
+        -- Expired rows of any grant, a batch per rotation, so abandoned grants' rows go too.
+        DELETE FROM oauth_used_tokens
+        WHERE id IN (
+          SELECT id FROM oauth_used_tokens WHERE expires_at <= now()
+          ORDER BY expires_at LIMIT ${USED_TOKEN_PRUNE_BATCH} FOR UPDATE SKIP LOCKED
+        ) AND EXISTS (SELECT 1 FROM rotated)
+      )
+      SELECT id FROM rotated
     `)
     return rows.length > 0
   },
 
+  // Raw SQL: `grant_id` is not a Payload field (see OAuthUsedTokens).
+  async findGrantByUsedCredential(used) {
+    const db = (payload.db as unknown as PostgresAdapter).drizzle
+    const [kind, tokenHash] = 'codeHash' in used ? ['code', used.codeHash] : ['refresh', used.refreshTokenHash]
+    const { rows } = await db.execute(sql`
+      SELECT grant_id FROM oauth_used_tokens
+      WHERE token_hash = ${tokenHash} AND kind = ${kind}::enum_oauth_used_tokens_kind
+      LIMIT 1
+    `)
+    if (!rows[0]) return null
+    const { docs } = await payload.find({
+      collection: 'oauth-grants',
+      where: { id: { equals: rows[0].grant_id } },
+      limit: 1,
+      ...asSystem,
+    })
+    return docs[0] ? toGrant(docs[0]) : null
+  },
+
+  // The grant's used credentials go with it: the foreign key cascades (see OAuthUsedTokens).
   async deleteGrant(id) {
     await payload.delete({ collection: 'oauth-grants', id: toDbId(id), ...asSystem })
   },

@@ -17,6 +17,8 @@ export const asUser = ({ user }: RepositoryScope) => ({ user, overrideAccess: fa
 /** Local API options that run as the user inside a transaction. */
 export type InTransaction = () => ReturnType<typeof asUser> & { req: { transactionID: number | string } }
 
+const LOCKED_ENTITY = { projects: 'Project', tasks: 'Task', notes: 'Note' } as const
+
 /**
  * Runs `work` in a transaction that first locks the row. Payload's update rewrites every column
  * from values it read just before (an upsert of the whole row), so two updates of one row that
@@ -25,7 +27,7 @@ export type InTransaction = () => ReturnType<typeof asUser> & { req: { transacti
  */
 export const withRowLock = async <T>(
   scope: RepositoryScope,
-  table: 'tasks' | 'notes',
+  table: keyof typeof LOCKED_ENTITY,
   id: string,
   work: (inTransaction: InTransaction) => Promise<T>,
 ): Promise<T> => {
@@ -36,7 +38,7 @@ export const withRowLock = async <T>(
     const { rows } = await adapter.sessions[transactionID].db.execute(sql`
       SELECT id FROM ${sql.identifier(table)} WHERE id = ${toDbId(id)} AND owner_id = ${scope.user.id} FOR UPDATE
     `)
-    if (rows.length === 0) throw new NotFoundError(table === 'tasks' ? 'Task' : 'Note', id)
+    if (rows.length === 0) throw new NotFoundError(LOCKED_ENTITY[table], id)
     // A fresh object per call: Payload writes the user onto the `req` it is given.
     const result = await work(() => ({ ...asUser(scope), req: { transactionID } }))
     await adapter.commitTransaction(transactionID)

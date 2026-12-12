@@ -1,11 +1,11 @@
 /*
  * What MCP agents may do. Agents work through the same use cases as the workspace, but two
- * actions are kept for the owner by default: finishing a task and deleting anything.
+ * actions are kept for the owner by default: finishing (or reopening) a task and deleting anything.
  * Agents move finished work to `review`; you check it and move it to done in the workspace.
  */
 
 export interface McpPolicy {
-  /** Agents may set a task's status to done. Off: they stop at review. */
+  /** Agents may set a task's status to done, or move it out of done. Off: they stop at review; done stays done. */
   allowDone: boolean
   /** Agents may permanently delete projects, tasks and notes. Checklist items stay editable either way. */
   allowDelete: boolean

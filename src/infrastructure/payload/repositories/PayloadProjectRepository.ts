@@ -4,7 +4,7 @@ import type { ProjectRepository } from '@/application/ports/repositories'
 import type { Project } from '@/domain/projects/project'
 import type { Project as ProjectDoc } from '@/payload-types'
 
-import { asUser, fromDbId, isNotFound, toDbId, type RepositoryScope } from './shared'
+import { asUser, fromDbId, isNotFound, toDbId, withRowLock, type RepositoryScope } from './shared'
 
 const toProject = (doc: ProjectDoc): Project => ({
   id: fromDbId(doc.id),
@@ -69,8 +69,25 @@ export const createPayloadProjectRepository = (scope: RepositoryScope): ProjectR
       return toProject(doc)
     },
 
-    async delete(id) {
-      await payload.delete({ collection: 'projects', id: toDbId(id), ...asUser(scope) })
+    // One transaction, so a failure leaves the project and its tasks as they were. Locking the
+    // project row first makes a concurrent task insert into it wait, then fail its foreign key,
+    // instead of landing between the two deletes and being left with no project.
+    async deleteWithTasks(id) {
+      await withRowLock(scope, 'projects', id, async (inTransaction) => {
+        // A bulk delete reports per-document failures (such as a hook error) in `errors` instead of
+        // throwing. A database error aborts the transaction, so Payload throws anyway. For the rest,
+        // stop here with a clear message: the project delete would fail on the remaining tasks anyway
+        // (tasks.project_id is NOT NULL), just with a raw database error.
+        const { errors } = await payload.delete({
+          collection: 'tasks',
+          where: { project: { equals: toDbId(id) } },
+          ...inTransaction(),
+        })
+        if (errors.length > 0) {
+          throw new Error(`Could not delete ${errors.length} task(s) of project ${id}: ${errors[0].message}`)
+        }
+        await payload.delete({ collection: 'projects', id: toDbId(id), ...inTransaction() })
+      })
     },
   }
 }

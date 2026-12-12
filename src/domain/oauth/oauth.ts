@@ -35,6 +35,11 @@ export const OAUTH_SCOPE = 'mcp'
 export const AUTHORIZATION_CODE_TTL_MS = 10 * 60 * 1000
 export const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000
 export const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000
+/**
+ * How long a used authorization code or refresh token is remembered. Presenting one again within this
+ * time revokes the grant it came from (reuse detection, OAuth 2.1 sections 4.1.3 and 4.3.1).
+ */
+export const USED_TOKEN_RETENTION_MS = REFRESH_TOKEN_TTL_MS
 
 /**
  * Registration is open to anyone, so this caps how many clients the whole app accepts per hour.

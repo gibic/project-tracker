@@ -127,7 +127,7 @@ To make coding agents use it, add the snippet in [docs/agent-handoff.md](docs/ag
 
 The endpoint accepts `Authorization: Bearer <token>`, where the token is one of these:
 
-- **An OAuth access token**, for connectors such as claude.ai and ChatGPT. Add `https://<your-domain>/mcp` as a custom connector. The client discovers the authorization server through `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, registers itself at `/oauth/register`, and sends you to `/oauth/authorize`. There you sign in and approve access. The client then gets tokens from `/oauth/token`. PKCE (S256) is required. Access tokens last 1 hour and refresh tokens 30 days; refresh tokens rotate on every use.
+- **An OAuth access token**, for connectors such as claude.ai and ChatGPT. Add `https://<your-domain>/mcp` as a custom connector. The client discovers the authorization server through `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`, registers itself at `/oauth/register`, and sends you to `/oauth/authorize`. There you sign in and approve access. The client then gets tokens from `/oauth/token`. PKCE (S256) is required. Access tokens last 1 hour and refresh tokens 30 days; refresh tokens rotate on every use. Presenting a used authorization code or an earlier refresh token again revokes that connection (the app has to be reconnected), as OAuth 2.1 recommends for detecting stolen tokens.
 - **A Payload user API key**, for Claude Code and scripts. In `/admin`, open your user, enable the API key, and copy it. Then add the server:
 
   ```bash

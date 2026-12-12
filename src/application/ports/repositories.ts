@@ -25,7 +25,8 @@ export interface ProjectRepository {
   findById(id: ID): Promise<Project | null>
   create(data: NewProject): Promise<Project>
   update(id: ID, patch: Partial<NewProject & { status: ProjectStatus }>): Promise<Project>
-  delete(id: ID): Promise<void>
+  /** Deletes the project and all of its tasks as one unit: either everything is deleted or nothing is. */
+  deleteWithTasks(id: ID): Promise<void>
 }
 
 export interface NewTask {
@@ -74,7 +75,11 @@ export interface TaskRepository {
   /** Lowest position in a project column greater than `after`, or null when nothing is below it. */
   nextPosition(projectId: ID, status: TaskStatus, after: number): Promise<number | null>
   create(data: NewTask): Promise<Task>
-  update(id: ID, patch: Partial<Omit<NewTask, 'projectId'>>): Promise<Task>
+  /**
+   * With `precondition`, it runs on the task as stored, read under the same lock as the write; if it
+   * throws, nothing is written. Use it for rules that a change made since the caller's read could break.
+   */
+  update(id: ID, patch: Partial<Omit<NewTask, 'projectId'>>, precondition?: (current: Task) => void): Promise<Task>
   /**
    * Replaces the checklist with `change(current checklist)`, atomically: parallel calls for one
    * task run one after another, each on the list the previous one saved. If `change` throws,
@@ -89,7 +94,6 @@ export interface TaskRepository {
    */
   claimRecurrence(id: ID): Promise<boolean>
   delete(id: ID): Promise<void>
-  deleteByProject(projectId: ID): Promise<void>
 }
 
 export interface NewNote {
@@ -151,6 +155,9 @@ export interface SearchRepository {
 
 export type NewOAuthClient = Omit<OAuthClient, 'id' | 'createdAt'>
 export type NewOAuthGrant = Omit<OAuthGrant, 'id'>
+/** The single-use credential a token request presents: an authorization code or a refresh token. */
+export type UsedCredential = { codeHash: string } | { refreshTokenHash: string }
+
 /** A fresh token pair; issuing one always clears the authorization code. */
 export type OAuthTokenPair = {
   accessTokenHash: string
@@ -171,12 +178,13 @@ export interface OAuthRepository {
   findGrant(by: { codeHash: string } | { accessTokenHash: string } | { refreshTokenHash: string }): Promise<OAuthGrant | null>
   /**
    * Stores `tokens` and clears the code only while the grant still holds `current`, in one statement.
-   * Of two requests presenting the same code or refresh token, only the first gets true.
+   * Of two requests presenting the same code or refresh token, only the first gets true. The same
+   * statement remembers `current` as used until `rememberUntil` (see `findGrantByUsedCredential`) and
+   * forgets used credentials whose time has passed (of any grant, possibly in batches).
    */
-  rotateTokens(
-    id: ID,
-    current: { codeHash: string } | { refreshTokenHash: string },
-    tokens: OAuthTokenPair,
-  ): Promise<boolean>
+  rotateTokens(id: ID, current: UsedCredential, tokens: OAuthTokenPair, rememberUntil: Date): Promise<boolean>
+  /** The grant a code or refresh token was issued for, if that credential has already been used. */
+  findGrantByUsedCredential(used: UsedCredential): Promise<OAuthGrant | null>
+  /** Deletes the grant, which revokes every token issued from it, and the credentials it remembers as used. */
   deleteGrant(id: ID): Promise<void>
 }

@@ -1,6 +1,7 @@
 import { createMcpHandler } from '@modelcontextprotocol/server'
 import { describe, expect, it } from 'vitest'
 
+import { moveTask } from '@/application/tasks/useCases'
 import { mcpPolicyFromEnv, type McpPolicy } from '@/features/mcp/policy'
 import { createMcpServer } from '@/features/mcp/server'
 import { createInMemoryContext } from './inMemoryContext'
@@ -165,6 +166,40 @@ describe('mcp server', () => {
     expect(board.project.progress).toMatchObject({ done: 0, total: 1, byStatus: { review: 1 } })
     const dashboard = (await call('get_dashboard')).data
     expect(dashboard.inReview.map((t: { title: string }) => t.title)).toEqual(['Build it'])
+  })
+
+  it('keeps done tasks done for agents unless the owner opts in', async () => {
+    for (const policy of [undefined, OWNER_POLICY]) {
+      const { ctx, call, refused, store } = setup(policy)
+      const project = (await call('create_project', { name: 'Shipped' })).data
+      const task = (await call('create_task', { projectId: project.id, title: 'Approved' })).data
+      // The owner marks it done in the workspace.
+      const done = await moveTask(ctx, { taskId: task.id, status: 'done' })
+      const reopens = [
+        ['move_task', 'todo'],
+        ['move_task', 'in_progress'],
+        ['move_task', 'review'],
+        ['update_task', 'todo'],
+        ['update_task', 'review'],
+      ] as const
+
+      if (!policy) {
+        for (const [tool, status] of reopens) expect(await refused(tool, { taskId: task.id, status })).toBe(true)
+        expect(store.tasks.get(task.id)).toMatchObject({ status: 'done', completedAt: done.completedAt })
+        const { text } = await call('move_task', { taskId: task.id, status: 'review' })
+        expect(text).toMatch(/Only the owner can reopen it/)
+        // Other fields of a done task stay editable.
+        expect((await call('update_task', { taskId: task.id, title: 'Approved, notes added' })).data).toMatchObject({
+          title: 'Approved, notes added',
+          status: 'done',
+        })
+      } else {
+        expect((await call('move_task', { taskId: task.id, status: 'review' })).data).toMatchObject({
+          status: 'review',
+          completedAt: null,
+        })
+      }
+    }
   })
 
   it('lets agents finish and delete when the owner opts in', async () => {

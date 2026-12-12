@@ -17,6 +17,7 @@ import {
   CLIENT_REGISTRATION_WINDOW_MS,
   CLIENT_REGISTRATIONS_PER_HOUR,
   OAuthError,
+  USED_TOKEN_RETENTION_MS,
   validateRedirectUri,
 } from '@/domain/oauth/oauth'
 import { readClientCredentials } from '@/features/oauth/http'
@@ -27,6 +28,7 @@ const createInMemoryOAuth = () => {
   let seq = 0
   const clients = new Map<string, OAuthClient>()
   const grants = new Map<string, OAuthGrant>()
+  const used = new Map<string, { grantId: string; until: Date }>()
   const clock = { current: new Date('2026-11-05T09:00:00.000Z') }
 
   const oauth: OAuthRepository = {
@@ -50,21 +52,29 @@ const createInMemoryOAuth = () => {
       const [field, value] = Object.entries(by)[0] as [keyof OAuthGrant, string]
       return [...grants.values()].find((g) => g[field] === value) ?? null
     },
-    async rotateTokens(id, current, tokens) {
+    async rotateTokens(id, current, tokens, rememberUntil) {
       const grant = grants.get(id)
       const [field, value] = Object.entries(current)[0] as [keyof OAuthGrant, string]
       if (!grant || grant[field] !== value) return false
       grants.set(id, { ...grant, ...tokens, codeHash: null, codeExpiresAt: null })
+      for (const [hash, entry] of used) if (entry.until <= clock.current) used.delete(hash)
+      used.set(`${field}:${value}`, { grantId: id, until: rememberUntil })
       return true
+    },
+    async findGrantByUsedCredential(credential) {
+      const [field, value] = Object.entries(credential)[0]
+      const entry = used.get(`${field}:${value}`)
+      return entry ? (grants.get(entry.grantId) ?? null) : null
     },
     async deleteGrant(id) {
       grants.delete(id)
+      for (const [hash, entry] of used) if (entry.grantId === id) used.delete(hash)
     },
   }
 
   const ctx: OAuthContext = { oauth, crypto: nodeOAuthCrypto, clock: { now: () => new Date(clock.current) } }
   const advance = (ms: number) => (clock.current = new Date(clock.current.getTime() + ms))
-  return { ctx, grants, advance }
+  return { ctx, grants, used, advance }
 }
 
 const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
@@ -91,6 +101,9 @@ const authorize = async (method: 'none' | 'client_secret_post' = 'none') => {
   const credentials: ClientCredentials = { clientId: registration.client_id, clientSecret: registration.client_secret }
   return { ...env, registration, params, redirect, code: redirect.searchParams.get('code')!, credentials }
 }
+
+const refreshWith = (env: Awaited<ReturnType<typeof authorize>>, refresh_token: string) =>
+  exchangeToken(env.ctx, { grant_type: 'refresh_token', refresh_token }, env.credentials)
 
 const redeem = (env: Awaited<ReturnType<typeof authorize>>, overrides: Record<string, string> = {}) =>
   exchangeToken(
@@ -222,16 +235,91 @@ describe('oauth tokens', () => {
     await expect(refresh(first.refresh_token)).rejects.toMatchObject({ code: 'invalid_grant' })
   })
 
-  it('lets only one of two parallel requests use the same code or refresh token', async () => {
+  // Two parallel uses of one code or refresh token are a reuse: the loser revokes the grant.
+  it('lets only one of two parallel requests use the same code, then revokes the grant', async () => {
     const env = await authorize()
     const codes = await Promise.allSettled([redeem(env), redeem(env)])
     expect(codes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(codes.find((r) => r.status === 'rejected')).toMatchObject({ reason: { message: /already used/ } })
+    const { access_token } = codes.find((r) => r.status === 'fulfilled')!.value
+    expect(await authenticateAccessToken(env.ctx, access_token)).toBeNull()
+  })
 
-    const { refresh_token } = codes.find((r) => r.status === 'fulfilled')!.value
+  it('lets only one of two parallel requests use the same refresh token, then revokes the grant', async () => {
+    const env = await authorize()
+    const { refresh_token } = await redeem(env)
     const refresh = () => exchangeToken(env.ctx, { grant_type: 'refresh_token', refresh_token }, env.credentials)
     const refreshes = await Promise.allSettled([refresh(), refresh()])
     expect(refreshes.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
-    expect(refreshes.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: 'invalid_grant' } })
+    expect(refreshes.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { code: 'invalid_grant', message: /already used/ },
+    })
+    const { access_token } = refreshes.find((r) => r.status === 'fulfilled')!.value
+    expect(await authenticateAccessToken(env.ctx, access_token)).toBeNull()
+  })
+
+  it('revokes the grant when a used code is presented again with a valid request', async () => {
+    const env = await authorize()
+    const tokens = await redeem(env)
+    await expect(redeem(env)).rejects.toMatchObject({ code: 'invalid_grant', message: /already used/ })
+    expect(await authenticateAccessToken(env.ctx, tokens.access_token)).toBeNull()
+    await expect(refreshWith(env, tokens.refresh_token)).rejects.toMatchObject({ code: 'invalid_grant' })
+    expect(env.grants.size).toBe(0)
+    expect(env.used.size).toBe(0)
+  })
+
+  // OAuth 2.1 section 4.1.3: otherwise someone holding only the code could cut off the real client.
+  it('keeps the grant when a replayed code comes with a wrong verifier or from another client', async () => {
+    const env = await authorize()
+    const tokens = await redeem(env)
+    await expect(redeem(env, { code_verifier: 'b'.repeat(43) })).rejects.toThrow(/code_verifier/)
+    await expect(redeem(env, { redirect_uri: 'https://claude.ai/other' })).rejects.toThrow(/redirect_uri/)
+    const other = await registerClient(env.ctx, { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' })
+    await expect(redeem({ ...env, credentials: { clientId: other.client_id } })).rejects.toThrow(/is invalid/)
+    expect(await authenticateAccessToken(env.ctx, tokens.access_token)).toBe('42')
+  })
+
+  it('revokes the grant when any earlier refresh token is presented again', async () => {
+    const env = await authorize()
+    const first = await redeem(env)
+    const second = await refreshWith(env, first.refresh_token)
+    const third = await refreshWith(env, second.refresh_token)
+    await expect(refreshWith(env, first.refresh_token)).rejects.toMatchObject({
+      code: 'invalid_grant',
+      message: /already used/,
+    })
+    expect(await authenticateAccessToken(env.ctx, third.access_token)).toBeNull()
+    await expect(refreshWith(env, third.refresh_token)).rejects.toMatchObject({ code: 'invalid_grant' })
+  })
+
+  it('does not let another client revoke a grant with its used refresh token', async () => {
+    const env = await authorize()
+    const first = await redeem(env)
+    const second = await refreshWith(env, first.refresh_token)
+    const other = await registerClient(env.ctx, { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' })
+    await expect(
+      exchangeToken(
+        env.ctx,
+        { grant_type: 'refresh_token', refresh_token: first.refresh_token },
+        { clientId: other.client_id },
+      ),
+    ).rejects.toThrow(/is invalid/)
+    expect(await authenticateAccessToken(env.ctx, second.access_token)).toBe('42')
+  })
+
+  it('remembers used credentials for USED_TOKEN_RETENTION_MS, then forgets them on the next rotation', async () => {
+    const env = await authorize()
+    const day = 24 * 60 * 60 * 1000
+    const first = await redeem(env)
+    const second = await refreshWith(env, first.refresh_token)
+    env.advance(USED_TOKEN_RETENTION_MS - day)
+    const third = await refreshWith(env, second.refresh_token)
+    expect(env.used.size).toBe(3) // the code, first and second
+    env.advance(2 * day)
+    const fourth = await refreshWith(env, third.refresh_token)
+    expect(env.used.size).toBe(2) // second and third; the code and first are past retention
+    await expect(refreshWith(env, first.refresh_token)).rejects.toThrow('Refresh token is invalid')
+    expect(await authenticateAccessToken(env.ctx, fourth.access_token)).toBe('42')
   })
 
   it('requires the secret of confidential clients and binds codes to their client', async () => {

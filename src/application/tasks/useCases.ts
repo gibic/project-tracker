@@ -27,6 +27,25 @@ import {
 } from '@/domain/tasks/task'
 import { requireProject } from '../projects/useCases'
 
+/** Limits on status changes for callers with less say than the owner (MCP agents). */
+export interface StatusChangeOptions {
+  /** Whether a done task may move back to another status. Default true (the owner). */
+  canReopen?: boolean
+}
+
+const assertMayChangeStatus = (from: TaskStatus, to: TaskStatus, { canReopen = true }: StatusChangeOptions) => {
+  if (from === 'done' && to !== 'done' && !canReopen) {
+    throw new ValidationError('This task is done. Only the owner can reopen it.')
+  }
+}
+
+/**
+ * The same check again on the stored task, under the write's lock: the owner may have marked the task
+ * done after this request read it. Only callers that may not reopen need it.
+ */
+const statusPrecondition = (to: TaskStatus, options: StatusChangeOptions) =>
+  options.canReopen === false ? (current: Task) => assertMayChangeStatus(current.status, to, options) : undefined
+
 const newIds = (count: number): ID[] => Array.from({ length: count }, () => crypto.randomUUID())
 
 const requireTask = async (ctx: AppContext, id: ID): Promise<Task> => {
@@ -107,6 +126,7 @@ export const updateTask = async (
   ctx: AppContext,
   id: ID,
   input: Partial<Record<keyof TaskInput, unknown>> & { status?: unknown },
+  options: StatusChangeOptions = {},
 ): Promise<Task> => {
   const task = await requireEditableTask(ctx, id)
   const given = definedFields(input)
@@ -116,12 +136,13 @@ export const updateTask = async (
 
   // Changing status from the edit form behaves like dropping the task at the bottom of the new column.
   const status = parseTaskStatus(input.status)
+  assertMayChangeStatus(task.status, status, options)
   const max = await ctx.tasks.maxPosition(task.projectId, status)
-  const updated = await ctx.tasks.update(id, {
-    ...fields,
-    ...applyStatusChange(task, status, ctx.clock.now()),
-    position: positionBetween(max, null),
-  })
+  const updated = await ctx.tasks.update(
+    id,
+    { ...fields, ...applyStatusChange(task, status, ctx.clock.now()), position: positionBetween(max, null) },
+    statusPrecondition(status, options),
+  )
   return recurIfCompleted(ctx, task.status, updated)
 }
 
@@ -164,9 +185,14 @@ export interface MoveTaskInput {
 }
 
 /** Moves a task within or across status columns, keeping other tasks untouched. */
-export const moveTask = async (ctx: AppContext, input: MoveTaskInput): Promise<Task> => {
+export const moveTask = async (
+  ctx: AppContext,
+  input: MoveTaskInput,
+  options: StatusChangeOptions = {},
+): Promise<Task> => {
   const task = await requireEditableTask(ctx, input.taskId)
   const status = parseTaskStatus(input.status)
+  assertMayChangeStatus(task.status, status, options)
 
   const neighbour = async (id: ID | null | undefined): Promise<Task | null> => {
     if (!id) return null
@@ -190,7 +216,11 @@ export const moveTask = async (ctx: AppContext, input: MoveTaskInput): Promise<T
     position = positionBetween(await ctx.tasks.maxPosition(task.projectId, status), null)
   }
 
-  const moved = await ctx.tasks.update(task.id, { ...applyStatusChange(task, status, ctx.clock.now()), position })
+  const moved = await ctx.tasks.update(
+    task.id,
+    { ...applyStatusChange(task, status, ctx.clock.now()), position },
+    statusPrecondition(status, options),
+  )
   return recurIfCompleted(ctx, task.status, moved)
 }
 

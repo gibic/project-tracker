@@ -51,7 +51,12 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
       projects.set(id, project)
       return project
     },
-    async delete(id) {
+    async deleteWithTasks(id) {
+      for (const task of [...tasks.values()]) {
+        if (task.projectId !== id) continue
+        tasks.delete(task.id)
+        dropTaskFromNotes(task.id)
+      }
       projects.delete(id)
       for (const note of notes.values()) note.projectIds = note.projectIds.filter((p) => p !== id)
     },
@@ -124,7 +129,8 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
       tasks.set(task.id, task)
       return task
     },
-    async update(id, patch) {
+    async update(id, patch, precondition) {
+      precondition?.(tasks.get(id)!)
       const task = { ...tasks.get(id)!, ...patch, updatedAt: stamp() }
       tasks.set(id, task)
       return task
@@ -153,13 +159,6 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
     async delete(id) {
       tasks.delete(id)
       dropTaskFromNotes(id)
-    },
-    async deleteByProject(projectId) {
-      for (const task of [...tasks.values()]) {
-        if (task.projectId !== projectId) continue
-        tasks.delete(task.id)
-        dropTaskFromNotes(task.id)
-      }
     },
   }
 

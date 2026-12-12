@@ -115,6 +115,26 @@ describe('tasks', () => {
     expect(next?.completedAt).toBeNull()
   })
 
+  // The owner marks the task done while an agent's request is between its read and its write.
+  it.each(['move', 'update'] as const)(
+    'refuses to reopen a task that became done during a restricted %s',
+    async (kind) => {
+      const { ctx, project, store } = await setup()
+      const task = await createTask(ctx, { projectId: project.id, title: 'Racing' })
+      const maxPosition = ctx.tasks.maxPosition
+      ctx.tasks.maxPosition = async (...args) => {
+        store.tasks.set(task.id, { ...store.tasks.get(task.id)!, status: 'done', completedAt: new Date() })
+        return maxPosition(...args)
+      }
+      const change =
+        kind === 'move'
+          ? moveTask(ctx, { taskId: task.id, status: 'review' }, { canReopen: false })
+          : updateTask(ctx, task.id, { status: 'review' }, { canReopen: false })
+      await expect(change).rejects.toThrow('Only the owner can reopen it')
+      expect(store.tasks.get(task.id)!.status).toBe('done')
+    },
+  )
+
   it('does not repeat twice when a completed task is reopened and completed again', async () => {
     const { ctx, project } = await setup()
     const task = await createTask(ctx, { projectId: project.id, title: 'Daily', recurrence: 'daily' })
