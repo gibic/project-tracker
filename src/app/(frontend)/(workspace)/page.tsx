@@ -20,9 +20,9 @@ export const metadata: Metadata = { title: 'Dashboard' }
 function Stat({ label, value, tone }: { label: string; value: number; tone?: 'danger' }) {
   const alert = tone === 'danger' && value > 0
   return (
-    <Card className={cn('p-5', alert && 'border-error bg-error/10')}>
+    <Card className={cn('p-4 sm:p-5', alert && 'border-error bg-error/10')}>
       <p className="text-sm text-muted-foreground">{label}</p>
-      <p className={cn('mt-1 text-3xl font-semibold tabular-nums', alert && 'text-destructive-foreground')}>{value}</p>
+      <p className={cn('mt-1 text-2xl font-semibold sm:text-3xl tabular-nums', alert && 'text-destructive-foreground')}>{value}</p>
     </Card>
   )
 }
@@ -90,15 +90,15 @@ export default async function DashboardPage() {
     <>
       <PageHeader title="Dashboard" />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Overdue" value={overdue.length} tone="danger" />
         <Stat label="Needs review" value={inReview.length} />
         <Stat label="Open tasks" value={totals.openTasks} />
         <Stat label="Done this week" value={totals.doneThisWeek} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="grid gap-4 sm:grid-cols-2 lg:col-span-3 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-3 xl:grid-cols-4">
           <TaskSection title="Overdue" tasks={overdue} empty="Nothing overdue." tone="danger" />
           <TaskSection title="Due in the next 7 days" tasks={dueSoon} empty="Nothing due soon." />
           <TaskSection title="In progress" tasks={inProgress} empty="Nothing in progress." />

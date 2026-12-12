@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: 'Projects' }
 
 function ProjectGrid({ projects }: { projects: ProjectWithProgress[] }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {projects.map((project) => (
         <Link key={project.id} href={`/projects/${project.id}`} className="group">
           <Card

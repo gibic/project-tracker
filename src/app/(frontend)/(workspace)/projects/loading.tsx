@@ -7,7 +7,7 @@ export default function ProjectsLoading() {
     <>
       <LoadingStatus label="Loading projects…" />
       <PageHeaderSkeleton actions={1} />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden>
         {Array.from({ length: 6 }, (_, i) => (
           <Card key={i} className="flex flex-col gap-3 p-5">
             <div className="flex items-center gap-2">

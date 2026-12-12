@@ -8,16 +8,16 @@ export default function DashboardLoading() {
       <LoadingStatus label="Loading dashboard…" />
       <PageHeaderSkeleton description={false} />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3" aria-hidden>
-        {Array.from({ length: 3 }, (_, i) => (
-          <Card key={i} className="flex flex-col gap-2 p-5">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" aria-hidden>
+        {Array.from({ length: 4 }, (_, i) => (
+          <Card key={i} className="flex flex-col gap-2 p-4 sm:p-5">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-9 w-12" />
           </Card>
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <CardSkeleton />
         <CardSkeleton />
         <CardSkeleton />

@@ -91,7 +91,7 @@ function Column({
       onDragOver={onDragOver}
       onDrop={onDrop}
       className={cn(
-        'flex min-h-48 flex-col gap-2 rounded-lg border bg-card/60 p-3 transition-colors',
+        'flex min-h-24 flex-col md:min-h-48 gap-2 rounded-lg border bg-card/60 p-3 transition-colors',
         isTarget && 'border-foreground/30 bg-accent/60',
       )}
     >

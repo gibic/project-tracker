@@ -105,7 +105,7 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
                   setDropIndex(event.clientY > rect.top + rect.height / 2 ? index + 1 : index)
                 }}
                 className={cn(
-                  'group relative flex items-center gap-2 rounded-sm py-0.5',
+                  'group relative flex items-center gap-2 rounded-sm py-0.5 pointer-coarse:py-1.5',
                   item.id === draggingId && 'opacity-40',
                   draggingId &&
                     dropIndex === index &&
@@ -120,7 +120,7 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
                   <button
                     type="button"
                     aria-label={`Reorder "${item.text}" (arrow keys move it)`}
-                    className="cursor-grab text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing"
+                    className="cursor-grab text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:hidden"
                     onPointerDown={() => setArmedId(item.id)}
                     onPointerUp={() => setArmedId(null)}
                     onKeyDown={(event) => {
@@ -148,7 +148,7 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
                   <button
                     type="button"
                     aria-label={`Delete "${item.text}"`}
-                    className="text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                    className="text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:-m-1.5 pointer-coarse:p-1.5 pointer-coarse:opacity-100"
                     onClick={() => checklist.remove(task.id, item.id)}
                   >
                     <XIcon className="size-3.5" />
@@ -195,7 +195,7 @@ function ItemText({
   onCommit: (text: string) => void
 }) {
   const className = cn(
-    'min-w-0 flex-1 text-sm [overflow-wrap:anywhere]',
+    'min-w-0 flex-1 text-base [overflow-wrap:anywhere] md:text-sm',
     item.done && 'text-muted-foreground line-through',
   )
   if (readOnly) return <span className={className}>{item.text}</span>

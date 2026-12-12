@@ -229,7 +229,7 @@ function PaletteBody({ projects, close }: { projects: Promise<PaletteProject[]>;
           />
         )}
       </CommandList>
-      <div className="flex items-center gap-3 border-t px-3 py-2 text-xs text-muted-foreground">
+      <div className="flex items-center gap-3 border-t px-3 py-2 text-xs text-muted-foreground pointer-coarse:hidden">
         <span>
           <Kbd>↑</Kbd> <Kbd>↓</Kbd> navigate
         </span>

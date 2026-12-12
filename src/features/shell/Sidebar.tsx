@@ -47,7 +47,7 @@ const navState = (pathname: string, href: string): 'active' | 'ancestor' | 'none
 
 const linkClass = (state: 'active' | 'ancestor' | 'none') =>
   cn(
-    'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors',
+    'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors pointer-coarse:py-2.5',
     state === 'active'
       ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
       : state === 'ancestor'
@@ -89,7 +89,7 @@ function PaletteShortcut() {
     () => true,
   )
   return (
-    <kbd className="ml-auto rounded border bg-background px-1.5 font-sans text-[0.7rem] text-muted-foreground">
+    <kbd className="ml-auto rounded pointer-coarse:hidden border bg-background px-1.5 font-sans text-[0.7rem] text-muted-foreground">
       {mac ? '⌘K' : 'Ctrl K'}
     </kbd>
   )

@@ -47,7 +47,7 @@ export function TaskBoard({
       {!readOnly && <QuickAddTask />}
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-56">
+        <div className="relative min-w-40 flex-1 sm:w-56 sm:flex-none">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"

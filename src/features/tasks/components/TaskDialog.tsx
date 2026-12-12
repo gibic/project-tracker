@@ -99,7 +99,7 @@ function TaskForm({
             Acceptance criteria. Agents read them in the task brief and check their work against them.
           </p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <Label htmlFor="task-status">Status</Label>
             <NativeSelect id="task-status" name="status" defaultValue={task.status}>
@@ -156,7 +156,7 @@ function TaskForm({
           <SectionHeading as="h3">Linked notes</SectionHeading>
           <Link
             href={`/notes/new?projectId=${projectId}&taskId=${task.id}`}
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            className="-my-1 inline-flex items-center gap-1 py-1 text-xs text-muted-foreground hover:text-foreground"
           >
             <PlusIcon className="size-3" /> New note
           </Link>
