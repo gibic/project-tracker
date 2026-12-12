@@ -19,7 +19,7 @@ The workspace UI (`/`) and the Payload admin panel (`/admin`) run in the same Ne
 
 ## Quick start
 
-Requirements: Node.js 20.18+, pnpm, and Docker (or any Postgres 17 server).
+Requirements: Node.js 26 LTS (`.nvmrc`; 26.13.1 or later), pnpm 12 (pinned in `packageManager`), and Docker (or any Postgres 17 server).
 
 ```bash
 cp .env.example .env              # then set DATABASE_URL, POSTGRES_PASSWORD, PAYLOAD_SECRET
