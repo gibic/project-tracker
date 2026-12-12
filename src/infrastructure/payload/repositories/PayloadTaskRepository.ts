@@ -249,13 +249,5 @@ export const createPayloadTaskRepository = (scope: RepositoryScope): TaskReposit
     async delete(id) {
       await payload.delete({ collection: 'tasks', id: toDbId(id), ...asUser(scope) })
     },
-
-    async deleteByProject(projectId) {
-      await payload.delete({
-        collection: 'tasks',
-        where: { project: { equals: toDbId(projectId) } },
-        ...asUser(scope),
-      })
-    },
   }
 }

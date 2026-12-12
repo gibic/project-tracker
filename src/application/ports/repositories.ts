@@ -25,7 +25,8 @@ export interface ProjectRepository {
   findById(id: ID): Promise<Project | null>
   create(data: NewProject): Promise<Project>
   update(id: ID, patch: Partial<NewProject & { status: ProjectStatus }>): Promise<Project>
-  delete(id: ID): Promise<void>
+  /** Deletes the project and all of its tasks as one unit: either everything is deleted or nothing is. */
+  deleteWithTasks(id: ID): Promise<void>
 }
 
 export interface NewTask {
@@ -89,7 +90,6 @@ export interface TaskRepository {
    */
   claimRecurrence(id: ID): Promise<boolean>
   delete(id: ID): Promise<void>
-  deleteByProject(projectId: ID): Promise<void>
 }
 
 export interface NewNote {

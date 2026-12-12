@@ -1,3 +1,4 @@
+import { sql, type PostgresAdapter } from '@payloadcms/db-postgres'
 import { getPayload, type Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -307,6 +308,39 @@ describe('Payload repositories', () => {
       projectIds: [other.id],
       taskIds: [otherTask.id],
     })
+  })
+
+  // A trigger makes one delete fail part-way; the project and all its tasks must still be there.
+  it.each([
+    ['the project', 'projects', 'id'],
+    ['one of its tasks', 'tasks', 'project_id'],
+  ])('deletes a project and its tasks all or nothing when deleting %s fails', async (_, table, column) => {
+    const project = await createProject(alice, { name: 'Atomic' })
+    await Promise.all(['One', 'Two'].map((title) => createTask(alice, { projectId: project.id, title })))
+    const db = (payload.db as unknown as PostgresAdapter).drizzle
+    const projectId = Number(project.id)
+    await db.execute(
+      sql.raw(`
+        CREATE FUNCTION fail_atomic_delete() RETURNS trigger AS $$
+          BEGIN RAISE EXCEPTION 'simulated delete failure'; END
+        $$ LANGUAGE plpgsql;
+        CREATE TRIGGER fail_atomic_delete BEFORE DELETE ON ${table}
+          FOR EACH ROW WHEN (OLD.${column} = ${projectId}) EXECUTE FUNCTION fail_atomic_delete();
+      `),
+    )
+    try {
+      await expect(deleteProject(alice, project.id)).rejects.toThrow()
+    } finally {
+      await db.execute(
+        sql.raw(`DROP TRIGGER fail_atomic_delete ON ${table}; DROP FUNCTION fail_atomic_delete();`),
+      )
+    }
+
+    const board = await getProjectBoard(alice, project.id)
+    expect(board.tasks.map((task) => task.title).sort()).toEqual(['One', 'Two'])
+
+    await deleteProject(alice, project.id)
+    await expect(getProjectBoard(alice, project.id)).rejects.toThrow(NotFoundError)
   })
 
   it('saves fenced code blocks with any language tag', async () => {
