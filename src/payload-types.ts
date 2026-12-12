@@ -324,7 +324,6 @@ export interface OauthGrant {
  */
 export interface OauthUsedToken {
   id: number;
-  grant: number | OauthGrant;
   kind: 'code' | 'refresh';
   tokenHash: string;
   expiresAt: string;
@@ -558,7 +557,6 @@ export interface OauthGrantsSelect<T extends boolean = true> {
  * via the `definition` "oauth-used-tokens_select".
  */
 export interface OauthUsedTokensSelect<T extends boolean = true> {
-  grant?: T;
   kind?: T;
   tokenHash?: T;
   expiresAt?: T;

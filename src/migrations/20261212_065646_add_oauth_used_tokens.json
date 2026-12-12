@@ -1695,12 +1695,6 @@
           "primaryKey": true,
           "notNull": true
         },
-        "grant_id": {
-          "name": "grant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
         "kind": {
           "name": "kind",
           "type": "enum_oauth_used_tokens_kind",
@@ -1733,24 +1727,15 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "grant_id": {
+          "name": "grant_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
-        "oauth_used_tokens_grant_idx": {
-          "name": "oauth_used_tokens_grant_idx",
-          "columns": [
-            {
-              "expression": "grant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "oauth_used_tokens_token_hash_idx": {
           "name": "oauth_used_tokens_token_hash_idx",
           "columns": [
@@ -1762,6 +1747,21 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "oauth_used_tokens_expires_at_idx": {
+          "name": "oauth_used_tokens_expires_at_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1795,6 +1795,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "oauth_used_tokens_grant_id_idx": {
+          "name": "oauth_used_tokens_grant_id_idx",
+          "columns": [
+            {
+              "expression": "grant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1808,7 +1823,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -2674,6 +2689,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "703bcd81-09e7-4316-8338-2769150233c8",
+  "id": "f14a9dda-0994-4ed2-88dd-f7965bb7c4ce",
   "prevId": "00000000-0000-0000-0000-000000000000"
 }

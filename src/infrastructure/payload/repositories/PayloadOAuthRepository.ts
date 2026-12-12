@@ -14,6 +14,9 @@ import { fromDbId, toDate, toDbId } from './shared'
  */
 const asSystem = { overrideAccess: true, depth: 0 } as const
 
+/** Expired used-token rows deleted per token rotation; rotations happen far more often than rows expire. */
+const USED_TOKEN_PRUNE_BATCH = 100
+
 const toClient = (doc: ClientDoc): OAuthClient => ({
   id: fromDbId(doc.id),
   clientId: doc.clientId,
@@ -120,33 +123,38 @@ export const createPayloadOAuthRepository = (payload: Payload): OAuthRepository 
         SELECT id, ${kind}::enum_oauth_used_tokens_kind, ${value}, ${rememberUntil.toISOString()}::timestamptz
         FROM rotated
       ), forgotten AS (
+        -- Expired rows of any grant, a batch per rotation, so abandoned grants' rows go too.
         DELETE FROM oauth_used_tokens
-        WHERE grant_id = ${toDbId(id)} AND expires_at <= now() AND EXISTS (SELECT 1 FROM rotated)
+        WHERE id IN (
+          SELECT id FROM oauth_used_tokens WHERE expires_at <= now()
+          ORDER BY expires_at LIMIT ${USED_TOKEN_PRUNE_BATCH} FOR UPDATE SKIP LOCKED
+        ) AND EXISTS (SELECT 1 FROM rotated)
       )
       SELECT id FROM rotated
     `)
     return rows.length > 0
   },
 
+  // Raw SQL: `grant_id` is not a Payload field (see OAuthUsedTokens).
   async findGrantByUsedCredential(used) {
+    const db = (payload.db as unknown as PostgresAdapter).drizzle
     const [kind, tokenHash] = 'codeHash' in used ? ['code', used.codeHash] : ['refresh', used.refreshTokenHash]
+    const { rows } = await db.execute(sql`
+      SELECT grant_id FROM oauth_used_tokens
+      WHERE token_hash = ${tokenHash} AND kind = ${kind}::enum_oauth_used_tokens_kind
+      LIMIT 1
+    `)
+    if (!rows[0]) return null
     const { docs } = await payload.find({
-      collection: 'oauth-used-tokens',
-      where: { tokenHash: { equals: tokenHash }, kind: { equals: kind } },
-      limit: 1,
-      ...asSystem,
-    })
-    if (!docs[0]) return null
-    const grant = await payload.find({
       collection: 'oauth-grants',
-      where: { id: { equals: docs[0].grant } },
+      where: { id: { equals: rows[0].grant_id } },
       limit: 1,
       ...asSystem,
     })
-    return grant.docs[0] ? toGrant(grant.docs[0]) : null
+    return docs[0] ? toGrant(docs[0]) : null
   },
 
-  // The OAuthGrants beforeDelete hook removes the grant's used credentials in the same transaction.
+  // The grant's used credentials go with it: the foreign key cascades (see OAuthUsedTokens).
   async deleteGrant(id) {
     await payload.delete({ collection: 'oauth-grants', id: toDbId(id), ...asSystem })
   },

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url'
 import { Notes } from './infrastructure/payload/collections/Notes'
 import { OAuthClients } from './infrastructure/payload/collections/OAuthClients'
 import { OAuthGrants } from './infrastructure/payload/collections/OAuthGrants'
-import { OAuthUsedTokens } from './infrastructure/payload/collections/OAuthUsedTokens'
+import { OAuthUsedTokens, oauthUsedTokensSchemaHook } from './infrastructure/payload/collections/OAuthUsedTokens'
 import { Projects } from './infrastructure/payload/collections/Projects'
 import { Tasks } from './infrastructure/payload/collections/Tasks'
 import { Users } from './infrastructure/payload/collections/Users'
@@ -28,7 +28,7 @@ export default buildConfig({
   editor: defaultLexical,
   db: postgresAdapter({
     // No `prodMigrations`: migrations run once per deployment in scripts/vercel-build.mjs.
-    afterSchemaInit: [searchSchemaHook],
+    afterSchemaInit: [searchSchemaHook, oauthUsedTokensSchemaHook],
     pool: {
       // On Vercel this must be Neon's pooled (`-pooler`) URL: every function instance keeps its own pool.
       connectionString: process.env.DATABASE_URL || '',

@@ -57,9 +57,7 @@ const createInMemoryOAuth = () => {
       const [field, value] = Object.entries(current)[0] as [keyof OAuthGrant, string]
       if (!grant || grant[field] !== value) return false
       grants.set(id, { ...grant, ...tokens, codeHash: null, codeExpiresAt: null })
-      for (const [hash, entry] of used) {
-        if (entry.grantId === id && entry.until <= clock.current) used.delete(hash)
-      }
+      for (const [hash, entry] of used) if (entry.until <= clock.current) used.delete(hash)
       used.set(`${field}:${value}`, { grantId: id, until: rememberUntil })
       return true
     },

@@ -180,7 +180,7 @@ export interface OAuthRepository {
    * Stores `tokens` and clears the code only while the grant still holds `current`, in one statement.
    * Of two requests presenting the same code or refresh token, only the first gets true. The same
    * statement remembers `current` as used until `rememberUntil` (see `findGrantByUsedCredential`) and
-   * forgets the grant's used credentials whose time has passed.
+   * forgets used credentials whose time has passed (of any grant, possibly in batches).
    */
   rotateTokens(id: ID, current: UsedCredential, tokens: OAuthTokenPair, rememberUntil: Date): Promise<boolean>
   /** The grant a code or refresh token was issued for, if that credential has already been used. */

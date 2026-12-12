@@ -325,6 +325,8 @@ describe('Payload repositories', () => {
   })
 
   // A trigger makes one delete fail part-way; the project and all its tasks must still be there.
+  // The project case guards the transaction in `deleteWithTasks`. The task case is behaviour coverage
+  // only: a database error aborts the transaction, so it also passed before that fix.
   it.each([
     ['the project', 'projects', 'id'],
     ['one of its tasks', 'tasks', 'project_id'],
