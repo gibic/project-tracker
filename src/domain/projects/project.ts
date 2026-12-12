@@ -29,7 +29,7 @@ export interface ProjectInput {
 }
 
 /** `owner/name` (GitHub style) or an http(s) URL; empty for none. */
-const parseRepo = (value: unknown): string => {
+export const parseRepo = (value: unknown): string => {
   const repo = optionalText(value, 'repo', 200)
   if (repo === '' || /^[\w.-]+\/[\w.-]+$/.test(repo) || /^https?:\/\/\S+$/.test(repo)) return repo
   throw new ValidationError('repo must be owner/name or an http(s) URL', 'repo')

@@ -137,6 +137,21 @@ describe('Payload repositories', () => {
     expect(summary).not.toHaveProperty('acceptanceCriteria')
   })
 
+  it('refuses admin values that would make later updates fail', async () => {
+    const project = await createProject(alice, { name: 'Admin limits' })
+    const task = await createTask(alice, { projectId: project.id, title: 'Long' })
+    const asAlice = { user: users[0], overrideAccess: false }
+
+    await expect(
+      payload.update({ collection: 'projects', id: Number(project.id), data: { repo: 'github.com/gibic/x' }, ...asAlice }),
+    ).rejects.toThrow()
+    await expect(
+      payload.update({ collection: 'tasks', id: Number(task.id), data: { acceptanceCriteria: 'x'.repeat(5001) }, ...asAlice }),
+    ).rejects.toThrow()
+    // Valid values still save.
+    await payload.update({ collection: 'projects', id: Number(project.id), data: { repo: 'gibic/x' }, ...asAlice })
+  })
+
   it('counts tasks per status in SQL, scoped to the owner', async () => {
     const project = await createProject(alice, { name: 'Counts' })
     const other = await createProject(bob, { name: 'Other' })

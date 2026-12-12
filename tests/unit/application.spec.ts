@@ -496,6 +496,9 @@ describe('task brief', () => {
     ])
     expect(brief.relatedNotes.map((n) => n.title)).toEqual(['Ideas'])
     expect(brief.readiness).toEqual({ ready: true, missing: [], notSet: [] })
+
+    const [summary] = await ctx.tasks.listSummaries({ ids: [task.id] })
+    expect(summary).not.toHaveProperty('acceptanceCriteria')
   })
 
   it('says what is missing before an agent starts', async () => {

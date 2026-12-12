@@ -222,4 +222,17 @@ describe('mcp server', () => {
     const result = await call('create_project', { name: 'Bad', repo: 'not a repo' })
     expect(result).toMatchObject({ isError: true, text: expect.stringMatching(/repo/) })
   })
+
+  it('warns agents about archived projects and tasks already in review', async () => {
+    const { call } = setup()
+    const project = (await call('create_project', { name: 'Old' })).data
+    const task = (await call('create_task', { projectId: project.id, title: 'T', status: 'review' })).data
+    const inReview = (await call('get_task_brief', { taskId: task.id })).data
+    expect(inReview.howToWork.join(' ')).toMatch(/already in review/)
+
+    await call('set_project_archived', { projectId: project.id, archived: true })
+    const archived = (await call('get_task_brief', { taskId: task.id })).data
+    expect(archived.howToWork[0]).toMatch(/archived/)
+    expect(archived.howToWork.join(' ')).toMatch(/do not write them yourself/)
+  })
 })

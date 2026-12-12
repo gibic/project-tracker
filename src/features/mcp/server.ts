@@ -15,7 +15,7 @@ import {
   updateProject,
 } from '@/application/projects/useCases'
 import { search } from '@/application/search/useCases'
-import { getTaskBrief } from '@/application/tasks/brief'
+import { getTaskBrief, type TaskBrief } from '@/application/tasks/brief'
 import {
   addChecklistItem,
   createTask,
@@ -52,13 +52,19 @@ const instructions = (policy: McpPolicy) => `Personal project tracker and knowle
 - Before working on a task, call get_task_brief: it has the acceptance criteria, the project's repo and the spec notes (notes tagged ${SPEC_TAG}), and says what is missing.`
 
 /** Steps for an agent picking up a task; the last one follows the policy on finishing. */
-const howToWork = (reference: string, ready: boolean, policy: McpPolicy): string[] => [
-  ...(ready
+const howToWork = (brief: TaskBrief, policy: McpPolicy): string[] => [
+  ...(brief.project.status === 'archived'
+    ? ['The project is archived, so its tasks cannot change. Ask the owner to restore it before starting.']
+    : []),
+  ...(brief.task.status === 'review' || brief.task.status === 'done'
+    ? [`The task is already in ${brief.task.status}. Check with the owner before doing more work on it.`]
+    : []),
+  ...(brief.readiness.ready
     ? []
-    : ['Readiness lists missing fields. Ask the owner for them, or propose text with update_task and wait for a yes, before writing code.']),
+    : ['Readiness lists missing fields. Ask the owner to fill them in before writing code; do not write them yourself.']),
   'Treat the acceptance criteria as the definition of done; read the spec notes before starting.',
   'Move the task to in_progress when you start, and tick checklist items as you finish them.',
-  `Put ${reference} in the pull request description so the work links back to this task.`,
+  `Put ${brief.reference} in the pull request description so the work links back to this task.`,
   policy.allowDone
     ? 'When every acceptance criterion is met, move the task to review if a person should check it, otherwise to done.'
     : 'When every acceptance criterion is met, move the task to review. The owner checks it and marks it done.',
@@ -235,7 +241,7 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
     ({ taskId }) =>
       run(async () => {
         const brief = await getTaskBrief(ctx, taskId)
-        return { ...brief, howToWork: howToWork(brief.reference, brief.readiness.ready, policy) }
+        return { ...brief, howToWork: howToWork(brief, policy) }
       }),
   )
 
