@@ -17,6 +17,9 @@ export const asUser = ({ user }: RepositoryScope) => ({ user, overrideAccess: fa
 /** Local API options that run as the user inside a transaction. */
 export type InTransaction = () => ReturnType<typeof asUser> & { req: { transactionID: number | string } }
 
+/** Drizzle on one transaction's connection, for raw SQL that must run inside it. */
+export type TransactionDb = Pick<PostgresAdapter['drizzle'], 'execute'>
+
 const LOCKED_ENTITY = { projects: 'Project', tasks: 'Task', notes: 'Note' } as const
 
 /**
@@ -29,18 +32,22 @@ export const withRowLock = async <T>(
   scope: RepositoryScope,
   table: keyof typeof LOCKED_ENTITY,
   id: string,
-  work: (inTransaction: InTransaction) => Promise<T>,
+  work: (inTransaction: InTransaction, db: TransactionDb) => Promise<T>,
+  /** Runs first in the transaction, before the row lock (e.g. a lock that must be taken before it). */
+  beforeRowLock?: (db: TransactionDb) => Promise<void>,
 ): Promise<T> => {
   const adapter = scope.payload.db as unknown as PostgresAdapter
   const transactionID = await adapter.beginTransaction()
   if (transactionID === null) throw new Error('Postgres transactions are disabled')
   try {
-    const { rows } = await adapter.sessions[transactionID].db.execute(sql`
+    const db = adapter.sessions[transactionID].db as unknown as TransactionDb
+    await beforeRowLock?.(db)
+    const { rows } = await db.execute(sql`
       SELECT id FROM ${sql.identifier(table)} WHERE id = ${toDbId(id)} AND owner_id = ${scope.user.id} FOR UPDATE
     `)
     if (rows.length === 0) throw new NotFoundError(LOCKED_ENTITY[table], id)
     // A fresh object per call: Payload writes the user onto the `req` it is given.
-    const result = await work(() => ({ ...asUser(scope), req: { transactionID } }))
+    const result = await work(() => ({ ...asUser(scope), req: { transactionID } }), db)
     await adapter.commitTransaction(transactionID)
     return result
   } catch (error) {

@@ -17,6 +17,7 @@ import {
   updateTask,
 } from '@/application/tasks/useCases'
 import { getTaskBrief } from '@/application/tasks/brief'
+import { addTaskBlocker, getTaskDependencies, removeTaskBlocker } from '@/application/tasks/dependencies'
 import { NotFoundError, ValidationError } from '@/domain/shared/errors'
 import { createAppContext } from '@/infrastructure/container'
 import config from '@/payload.config'
@@ -372,6 +373,82 @@ describe('Payload repositories', () => {
     expect(board.tasks.map((task) => task.title).sort()).toEqual(['One', 'Two'])
     await deleteProject(alice, project.id)
     await expect(getProjectBoard(alice, project.id)).rejects.toThrow(NotFoundError)
+  })
+
+  it('stores blockers across projects, reads both sides and drops deleted tasks', async () => {
+    const backend = await createProject(alice, { name: 'Deps backend', color: 'sky' })
+    const web = await createProject(alice, { name: 'Deps web', color: 'pink' })
+    const api = await createTask(alice, { projectId: backend.id, title: 'API' })
+    const schema = await createTask(alice, { projectId: backend.id, title: 'Schema' })
+    const page = await createTask(alice, { projectId: web.id, title: 'Page' })
+
+    await addTaskBlocker(alice, { taskId: page.id, blockerId: api.id })
+    await addTaskBlocker(alice, { taskId: page.id, blockerId: schema.id })
+    await addTaskBlocker(alice, { taskId: api.id, blockerId: schema.id })
+    // Page -> API -> Schema; Schema waiting on Page would close the loop.
+    await expect(addTaskBlocker(alice, { taskId: schema.id, blockerId: page.id })).rejects.toThrow(ValidationError)
+
+    const deps = await getTaskDependencies(alice, page.id)
+    expect(deps.blockedBy.map((t) => [t.title, t.project.name])).toEqual([
+      ['API', 'Deps backend'],
+      ['Schema', 'Deps backend'],
+    ])
+    expect(deps.blocked).toBe(true)
+    expect((await getTaskDependencies(alice, schema.id)).blocks.map((t) => t.title).sort()).toEqual(['API', 'Page'])
+
+    const board = await getProjectBoard(alice, backend.id)
+    expect(board.dependencies[api.id]).toMatchObject({ blocked: true, blocks: [{ id: page.id }] })
+    // Summaries skip the blockers join.
+    const [summary] = await alice.tasks.listSummaries({ ids: [page.id] })
+    expect(summary).not.toHaveProperty('blockedBy')
+
+    // Another user can neither read nor change these links, nor link to these tasks.
+    await expect(getTaskDependencies(bob, page.id)).rejects.toThrow(NotFoundError)
+    expect(await bob.tasks.listBlockerLinks({ taskIds: [page.id], blockerIds: [api.id] })).toEqual([])
+    const bobProject = await createProject(bob, { name: 'Bob deps', color: 'slate' })
+    const bobTask = await createTask(bob, { projectId: bobProject.id, title: 'Bob task' })
+    await expect(addTaskBlocker(bob, { taskId: bobTask.id, blockerId: api.id })).rejects.toThrow(NotFoundError)
+
+    await deleteTask(alice, schema.id)
+    expect((await getTaskDependencies(alice, page.id)).blockedBy.map((t) => t.title)).toEqual(['API'])
+    await removeTaskBlocker(alice, { taskId: page.id, blockerId: api.id })
+    expect((await getTaskDependencies(alice, page.id)).blockedBy).toEqual([])
+    expect((await alice.tasks.findById(page.id))?.blockedBy).toEqual([])
+  })
+
+  it('lets only one of two links that close a loop together through', async () => {
+    const project = await createProject(alice, { name: 'Deps race', color: 'amber' })
+    const a = await createTask(alice, { projectId: project.id, title: 'A' })
+    const b = await createTask(alice, { projectId: project.id, title: 'B' })
+    const results = await Promise.allSettled([
+      addTaskBlocker(alice, { taskId: a.id, blockerId: b.id }),
+      addTaskBlocker(alice, { taskId: b.id, blockerId: a.id }),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+    // The loop check refused it; not a deadlock or another database error.
+    const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult
+    expect(refused.reason).toBeInstanceOf(ValidationError)
+    const links = await alice.tasks.listBlockerLinks({ taskIds: [a.id, b.id] })
+    expect(links).toHaveLength(1)
+  })
+
+  it('keeps blocker changes and ordinary edits of both tasks made in parallel', async () => {
+    const project = await createProject(alice, { name: 'Deps parallel', color: 'emerald' })
+    const a = await createTask(alice, { projectId: project.id, title: 'A' })
+    const b = await createTask(alice, { projectId: project.id, title: 'B' })
+    const c = await createTask(alice, { projectId: project.id, title: 'C' })
+    await Promise.all([
+      addTaskBlocker(alice, { taskId: a.id, blockerId: b.id }),
+      addTaskBlocker(alice, { taskId: a.id, blockerId: c.id }),
+      updateTask(alice, a.id, { priority: 'high' }),
+      moveTask(alice, { taskId: b.id, status: 'in_progress' }),
+      updateTask(alice, b.id, { title: 'B2' }),
+      addChecklistItem(alice, a.id, { text: 'step' }),
+    ])
+    const stored = (await alice.tasks.findById(a.id))!
+    expect(stored).toMatchObject({ priority: 'high', checklist: [{ text: 'step' }] })
+    expect([...stored.blockedBy].sort()).toEqual([b.id, c.id].sort())
+    expect(await alice.tasks.findById(b.id)).toMatchObject({ title: 'B2', status: 'in_progress' })
   })
 
   it('saves fenced code blocks with any language tag', async () => {

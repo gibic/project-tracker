@@ -9,6 +9,7 @@ The workspace UI (`/`) and the Payload admin panel (`/admin`) run in the same Ne
 - **Projects**: create, edit, color-code, archive (archived projects are read-only until restored), and delete (also removes the project's tasks; linked notes are kept and unlinked). Each project shows a progress bar of finished tasks.
 - **Tasks**: kanban board (todo, in progress, done) with drag and drop between and within columns, or a list view sorted by urgency. Quick add, priority, due date, overdue and due-soon highlighting, filters by text and priority, and an edit dialog. Finishing a task records its completion date.
 - **Checklists**: each task can hold up to 100 subtasks. Add, check off, edit, reorder by dragging, and delete items; cards show checklist progress.
+- **Dependencies**: a task can be *blocked by* other tasks, in any project; the task dialog shows both "Blocked by" and "Blocks" and adds links through a task search. Cards show a **Blocked** badge until every blocker is done. A task cannot block itself, and a link that would make tasks wait on each other in a loop is refused. Deleting a task removes its links; copies and next occurrences keep their blockers.
 - **Recurring tasks**: a task can repeat every day, weekday, week, month, or year. Completing it creates the next occurrence in the todo column with the next due date and an unchecked checklist. A late completion schedules the next occurrence in the future, and month ends do not drift (Jan 31, Feb 28, Mar 31).
 - **Notes**: markdown editing with preview, tags, title search with filter chips, `[[Note title]]` links between notes, and backlinks. Notes render headings, lists, checklists, quotes, links, tables, and fenced code blocks. Notes can be linked to projects and tasks. In the admin panel the same notes open in a rich-text (Lexical) editor.
 - **Global search**: press ⌘K (Ctrl+K) to open a command palette that searches projects, tasks, and notes by title, description, and note body. Every word is a prefix match, so `lau pla` finds "Launch plan". Picking a task opens it on its project board (`/projects/:id?task=:taskId`). The palette can also create projects, tasks, and notes from what you typed.
@@ -111,6 +112,7 @@ Tools:
 | Projects | `list_projects`, `get_project`, `create_project`, `update_project`, `set_project_archived`, `delete_project`\* |
 | Tasks | `get_task_brief`, `create_task`, `update_task`, `move_task`, `delete_task`\* |
 | Checklists | `add_checklist_item`, `update_checklist_item`, `move_checklist_item`, `delete_checklist_item` |
+| Dependencies | `get_task_dependencies`, `add_task_blocker`, `remove_task_blocker` |
 | Notes | `list_notes`, `list_tags`, `get_note`, `create_note`, `update_note`, `delete_note`\* |
 
 \* Only with `MCP_ALLOW_DELETE=true`.

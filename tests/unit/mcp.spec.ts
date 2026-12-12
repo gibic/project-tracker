@@ -239,7 +239,7 @@ describe('mcp server', () => {
       reference: `tracker-task:${task.id}`,
       project: { repo: 'gibic/laci-api' },
       task: { acceptanceCriteria: '- filter by tag' },
-      readiness: { ready: true, missing: [], notSet: [] },
+      readiness: { ready: true, missing: [], notSet: [], blocked: false },
     })
     expect(brief.specs.map((n: { body: string }) => n.body)).toEqual(['Details'])
     expect(brief.howToWork.at(-1)).toMatch(/move the task to review/)
@@ -250,6 +250,31 @@ describe('mcp server', () => {
     const vague = (await call('get_task_brief', { taskId: task.id })).data
     expect(vague.readiness.missing).toEqual(['acceptanceCriteria'])
     expect(vague.howToWork[0]).toMatch(/Ask the owner/)
+  })
+
+  it('links blockers across projects and warns agents about blocked tasks', async () => {
+    const { call } = setup()
+    const backend = (await call('create_project', { name: 'Backend' })).data
+    const web = (await call('create_project', { name: 'Web' })).data
+    const api = (await call('create_task', { projectId: backend.id, title: 'API' })).data
+    const page = (
+      await call('create_task', { projectId: web.id, title: 'Page', description: 'd', acceptanceCriteria: '- a' })
+    ).data
+
+    const linked = await call('add_task_blocker', { taskId: page.id, blockerId: api.id })
+    expect(linked.data.blockedBy).toEqual([api.id])
+    expect((await call('add_task_blocker', { taskId: api.id, blockerId: page.id })).isError).toBe(true)
+
+    const deps = (await call('get_task_dependencies', { taskId: api.id })).data
+    expect(deps.blocks).toMatchObject([{ id: page.id, title: 'Page', project: { name: 'Web' } }])
+
+    const brief = (await call('get_task_brief', { taskId: page.id })).data
+    expect(brief.readiness).toMatchObject({ ready: false, missing: [], blocked: true })
+    expect(brief.dependencies.blockedBy.map((t: { title: string }) => t.title)).toEqual(['API'])
+    expect(brief.howToWork.join(' ')).toMatch(/blocked/)
+    expect(brief.howToWork.join(' ')).not.toMatch(/missing fields/)
+
+    expect((await call('remove_task_blocker', { taskId: page.id, blockerId: api.id })).data.blockedBy).toEqual([])
   })
 
   it('refuses a repo that is neither owner/name nor a URL', async () => {

@@ -16,6 +16,7 @@ const task: Task = {
   recurrence: 'daily',
   checklist: [],
   pullRequests: [],
+  blockedBy: [],
   position: 1024,
   completedAt: null,
   createdAt: new Date(),

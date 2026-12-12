@@ -38,6 +38,8 @@ export interface Task {
   checklist: ChecklistItem[]
   /** Pull requests that reference this task, oldest first. Kept up to date by the GitHub webhook. */
   pullRequests: PullRequestLink[]
+  /** Tasks (any of the user's projects) that must be done before this one, in the order they were added. */
+  blockedBy: ID[]
   /** Sort key inside a status column. Fractional so a move only rewrites one task. */
   position: number
   completedAt: Date | null
@@ -46,7 +48,7 @@ export interface Task {
 }
 
 /** A task without its heavy fields, for lists that can grow without bound. */
-export type TaskSummary = Omit<Task, 'description' | 'acceptanceCriteria' | 'checklist' | 'pullRequests'>
+export type TaskSummary = Omit<Task, 'description' | 'acceptanceCriteria' | 'checklist' | 'pullRequests' | 'blockedBy'>
 
 export interface TaskInput {
   title: string

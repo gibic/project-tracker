@@ -152,6 +152,36 @@ test.describe('Workspace', () => {
     await expect(page.getByRole('region', { name: 'To do' }).getByText('Added from palette')).toBeVisible()
   })
 
+  test('marks a task blocked by a task in another project', async () => {
+    const payload = await getPayload({ config })
+    const owner = (await payload.find({ collection: 'users', where: { email: { equals: testUser.email } } })).docs[0]
+    const other = await payload.create({
+      collection: 'projects',
+      data: { name: `E2E Backend ${Date.now()}`, color: 'violet', status: 'active', owner: owner.id },
+    })
+    await payload.create({
+      collection: 'tasks',
+      data: { title: 'Backend endpoint', project: other.id, status: 'todo', priority: 'medium', position: 1024, owner: owner.id },
+      user: owner,
+    })
+
+    const card = page.getByRole('region', { name: 'To do' }).getByRole('button', { name: /Ship it/ })
+    await card.click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await dialog.getByRole('combobox', { name: 'Add a task this one waits on…' }).fill('backend endp')
+    await dialog.getByRole('option', { name: /Backend endpoint/ }).click()
+
+    const blockedBy = dialog.getByRole('region', { name: 'Blocked by' })
+    await expect(blockedBy.getByRole('link', { name: /Backend endpoint · E2E Backend/ })).toBeVisible()
+    await expect(card.getByText('Blocked')).toBeVisible()
+    await page.screenshot({ path: 'test-results/task-dependencies.png' })
+
+    await blockedBy.getByRole('button', { name: 'Remove "Backend endpoint" from blocked by' }).click()
+    await expect(blockedBy.getByText('Nothing. Add tasks that must be done first.')).toBeVisible()
+    await expect(card.getByText('Blocked')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+  })
+
   test('writes notes linked with [[wiki links]]', async () => {
     await page.goto(`${baseURL}/notes/new`)
     await page.getByLabel('Title').fill(noteTitle)

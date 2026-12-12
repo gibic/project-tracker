@@ -17,6 +17,7 @@ import {
   type MoveChecklistItemInput,
   type MoveTaskInput,
 } from '@/application/tasks/useCases'
+import { addTaskBlocker, removeTaskBlocker, type BlockerInput } from '@/application/tasks/dependencies'
 import type { TaskInput } from '@/domain/tasks/task'
 import { runAction } from '../shared/actionResult'
 
@@ -80,6 +81,18 @@ export async function moveChecklistItemAction(taskId: string, itemId: string, in
 
 export async function removeChecklistItemAction(taskId: string, itemId: string) {
   const result = await runAction((ctx) => removeChecklistItem(ctx, taskId, itemId))
+  if (result.ok) refresh()
+  return result
+}
+
+export async function addTaskBlockerAction(input: BlockerInput) {
+  const result = await runAction((ctx) => addTaskBlocker(ctx, input))
+  if (result.ok) refresh()
+  return result
+}
+
+export async function removeTaskBlockerAction(input: BlockerInput) {
+  const result = await runAction((ctx) => removeTaskBlocker(ctx, input))
   if (result.ok) refresh()
   return result
 }

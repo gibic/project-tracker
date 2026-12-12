@@ -17,6 +17,14 @@ import {
   type ChecklistItem,
 } from '@/domain/tasks/checklist'
 import { briefReadiness, clipSpecBody, taskReference } from '@/domain/tasks/brief'
+import {
+  addBlocker,
+  assertNotSelf,
+  isBlocked,
+  MAX_BLOCKERS,
+  removeBlocker,
+  wouldCreateCycle,
+} from '@/domain/tasks/dependencies'
 import { computeProgress } from '@/domain/tasks/progress'
 import { nextDueDate, parseRecurrence } from '@/domain/tasks/recurrence'
 import {
@@ -43,6 +51,7 @@ const task = (overrides: Partial<Task> = {}): Task => ({
   recurrence: null,
   checklist: [],
   pullRequests: [],
+  blockedBy: [],
   position: 1024,
   completedAt: null,
   createdAt: now,
@@ -320,11 +329,19 @@ describe('task brief readiness', () => {
       ready: false,
       missing: ['description', 'acceptanceCriteria'],
       notSet: ['repo', 'spec'],
+      blocked: false,
     })
     expect(briefReadiness({ description: 'Why', acceptanceCriteria: '- works' }, '', 0)).toEqual({
       ready: true,
       missing: [],
       notSet: ['repo', 'spec'],
+      blocked: false,
+    })
+    expect(briefReadiness({ description: 'Why', acceptanceCriteria: '- works' }, 'o/r', 1, true)).toEqual({
+      ready: false,
+      missing: [],
+      notSet: [],
+      blocked: true,
     })
     expect(taskReference('73')).toBe('tracker-task:73')
   })
@@ -332,5 +349,43 @@ describe('task brief readiness', () => {
   it('cuts long spec bodies so a brief stays small', () => {
     expect(clipSpecBody('short', 10)).toEqual({ body: 'short', truncated: false })
     expect(clipSpecBody('x'.repeat(12), 10)).toEqual({ body: 'x'.repeat(10), truncated: true })
+  })
+})
+
+describe('task dependencies', () => {
+  const graph = (links: [string, string][]) => async (ids: string[]) =>
+    links.filter(([taskId]) => ids.includes(taskId)).map(([taskId, blockerId]) => ({ taskId, blockerId }))
+
+  it('finds loops through any number of tasks', async () => {
+    // 2 waits on 3, 3 waits on 4.
+    const links = graph([
+      ['2', '3'],
+      ['3', '4'],
+    ])
+    expect(await wouldCreateCycle('4', '2', links)).toBe(true) // 4 -> 2 -> 3 -> 4
+    expect(await wouldCreateCycle('3', '2', links)).toBe(true)
+    expect(await wouldCreateCycle('1', '2', links)).toBe(false)
+    expect(await wouldCreateCycle('2', '4', links)).toBe(false) // already reachable, not a loop
+    expect(await wouldCreateCycle('1', '1', links)).toBe(true)
+  })
+
+  it('stops on a loop that already exists', async () => {
+    const links = graph([
+      ['2', '3'],
+      ['3', '2'],
+    ])
+    expect(await wouldCreateCycle('1', '2', links)).toBe(false)
+  })
+
+  it('adds once, caps the list and counts only open blockers', () => {
+    expect(addBlocker(['1'], '1')).toEqual(['1'])
+    expect(addBlocker(['1'], '2')).toEqual(['1', '2'])
+    const full = Array.from({ length: MAX_BLOCKERS }, (_, i) => String(i + 1))
+    expect(() => addBlocker(full, 'x')).toThrow(ValidationError)
+    expect(removeBlocker(['1', '2'], '1')).toEqual(['2'])
+    expect(() => assertNotSelf('1', '1')).toThrow(ValidationError)
+    expect(isBlocked([{ status: 'done' }, { status: 'review' }])).toBe(true)
+    expect(isBlocked([{ status: 'done' }])).toBe(false)
+    expect(isBlocked([])).toBe(false)
   })
 })

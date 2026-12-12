@@ -198,6 +198,10 @@ export interface Task {
         id?: string | null;
       }[]
     | null;
+  /**
+   * Tasks that must be done before this one. Edits here skip the loop check of the workspace.
+   */
+  blockedBy?: (number | Task)[] | null;
   position: number;
   completedAt?: string | null;
   owner: number | User;
@@ -470,6 +474,7 @@ export interface TasksSelect<T extends boolean = true> {
         url?: T;
         id?: T;
       };
+  blockedBy?: T;
   position?: T;
   completedAt?: T;
   owner?: T;

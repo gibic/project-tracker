@@ -16,6 +16,7 @@ import {
 } from '@/application/projects/useCases'
 import { search } from '@/application/search/useCases'
 import { getTaskBrief, type TaskBrief } from '@/application/tasks/brief'
+import { addTaskBlocker, getTaskDependencies, removeTaskBlocker } from '@/application/tasks/dependencies'
 import {
   addChecklistItem,
   createTask,
@@ -49,6 +50,7 @@ const instructions = (policy: McpPolicy) => `Personal project tracker and knowle
       ' Done tasks stay done: only the owner reopens them.'
 }
 - Tasks can hold an ordered checklist of subtasks ({ id, text, done }); edit it with the *_checklist_item tools.
+- A task can be blocked by other tasks, in any project (add_task_blocker). It stays blocked until they are done; do not start a blocked task.
 - Notes are markdown. Link other notes with [[Note Title]]; titles are unique (case-insensitive). Notes can reference projects and tasks by id.
 - Use search to find projects, tasks and notes by words in their title, description or body.
 - Use get_project to see a project's tasks and notes, get_dashboard for overdue / due-soon / in-progress / in-review work.
@@ -62,7 +64,13 @@ const howToWork = (brief: TaskBrief, policy: McpPolicy): string[] => [
   ...(brief.task.status === 'review' || brief.task.status === 'done'
     ? [`The task is already in ${brief.task.status}. Check with the owner before doing more work on it.`]
     : []),
-  ...(brief.readiness.ready
+  ...(brief.readiness.blocked
+    ? [
+        'The task is blocked: a task in dependencies.blockedBy is not done yet. Do not start it until every ' +
+          'blocker is done, unless the owner tells you to.',
+      ]
+    : []),
+  ...(brief.readiness.missing.length === 0
     ? []
     : ['Readiness lists missing fields. Ask the owner to fill them in before writing code; do not write them yourself.']),
   'Treat the acceptance criteria as the definition of done; read the spec notes before starting.',
@@ -165,7 +173,8 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
     {
       title: 'Get project',
       description:
-        'A project with its tasks (board order), its notes, and notes attached to each task. ' +
+        'A project with its tasks (board order), its notes, notes attached to each task, and dependencies ' +
+        '(blocked by / blocks, keyed by task id). ' +
         `Open tasks are all included; done tasks only the newest ${BOARD_DONE_LIMIT} unless includeAllDone is true. ` +
         'hiddenDoneCount is the number of done tasks left out.',
       inputSchema: z.object({ projectId: id('Project'), includeAllDone: z.boolean().optional() }),
@@ -239,7 +248,8 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
       description:
         'Everything needed to start a task in one read: the task (description, acceptance criteria, checklist), ' +
         `its project and repo, spec notes (tagged ${SPEC_TAG}, task-linked first; long bodies are cut, see truncated, read the rest with get_note), other linked notes, ` +
-        'readiness (missing required fields, optional ones not set), the reference to put in the PR, and how to work on it.',
+        'dependencies (tasks it is blocked by and tasks it blocks, from any project), ' +
+        'readiness (missing required fields, optional ones not set, blocked), the reference to put in the PR, and how to work on it.',
       inputSchema: z.object({ taskId: id('Task') }),
       annotations: READ,
     },
@@ -336,6 +346,45 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
       ({ taskId }) => run(() => deleteTask(ctx, taskId)),
     )
   }
+
+  // Dependencies (blocked by / blocks)
+
+  server.registerTool(
+    'get_task_dependencies',
+    {
+      title: 'Get task dependencies',
+      description:
+        'Tasks this task is blocked by and tasks it blocks, each with title, status and project. ' +
+        'blocked is true while a blocker is not done.',
+      inputSchema: z.object({ taskId: id('Task') }),
+      annotations: READ,
+    },
+    ({ taskId }) => run(() => getTaskDependencies(ctx, taskId)),
+  )
+
+  server.registerTool(
+    'add_task_blocker',
+    {
+      title: 'Add task blocker',
+      description:
+        'Marks taskId as blocked by blockerId: blockerId must be done first. The blocker may be in any project; ' +
+        "taskId's project must be active. Refused if it would make tasks wait on each other in a loop. Adding an existing blocker changes nothing.",
+      inputSchema: z.object({ taskId: id('Task that waits'), blockerId: id('Task it waits on') }),
+      annotations: { ...WRITE, idempotentHint: true },
+    },
+    (input) => run(() => addTaskBlocker(ctx, input)),
+  )
+
+  server.registerTool(
+    'remove_task_blocker',
+    {
+      title: 'Remove task blocker',
+      description: 'taskId no longer waits on blockerId. Removing a blocker that is not there changes nothing.',
+      inputSchema: z.object({ taskId: id('Task that waits'), blockerId: id('Task it waits on') }),
+      annotations: { ...WRITE, idempotentHint: true },
+    },
+    (input) => run(() => removeTaskBlocker(ctx, input)),
+  )
 
   // Checklists (subtasks inside a task)
 
