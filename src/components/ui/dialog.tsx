@@ -37,14 +37,14 @@ const Dialog: React.FC<DialogProps> = ({ open, onClose, title, children, classNa
       )}
     >
       {open && (
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           <div className="mb-4 flex items-start justify-between gap-4">
             <h2 className="text-lg font-semibold">{title}</h2>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="rounded-sm opacity-70 transition-opacity hover:opacity-100"
+              className="-m-2 rounded-sm p-2 opacity-70 transition-opacity hover:opacity-100"
             >
               <XIcon className="size-4" />
             </button>
