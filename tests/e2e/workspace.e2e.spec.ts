@@ -125,6 +125,22 @@ test.describe('Workspace', () => {
     await expect(page.getByLabel('Name')).toHaveValue('Never saved')
   })
 
+  test('keeps edits in the task dialog when its save never reaches the server', async () => {
+    const { project, card } = await openOwnBoard('Task edit lost')
+    await card.click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await dialog.getByLabel('Title').fill('Edited but not saved')
+    await page.route(
+      `**/projects/${project.id}`,
+      (route) => (route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback()),
+      { times: 1 },
+    )
+    await dialog.getByRole('button', { name: 'Save' }).click()
+
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('reach the server')
+    await expect(dialog.getByLabel('Title')).toHaveValue('Edited but not saved')
+  })
+
   test('searches and creates tasks from the command palette', async () => {
     const palette = page.getByRole('dialog', { name: 'Command palette' })
 

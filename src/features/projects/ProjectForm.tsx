@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { PROJECT_COLORS, type Project, type ProjectColor } from '@/domain/projects/project'
 import { cn } from '@/utilities/ui'
 import { callAction } from '../shared/callAction'
+import { submitFormData } from '../shared/formSubmit'
 import { createProjectAction, updateProjectAction } from './actions'
 import { projectDotClass } from './colors'
 
@@ -37,7 +38,7 @@ export function ProjectForm({ project, onDone }: { project?: Project; onDone?: (
   }
 
   return (
-    <form action={submit} className="flex flex-col gap-4">
+    <form onSubmit={submitFormData(submit)} className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <Label htmlFor="project-name">Name</Label>
         <Input id="project-name" name="name" defaultValue={project?.name} required maxLength={80} autoFocus />

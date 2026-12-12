@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { TASK_RECURRENCES, TASK_RECURRENCE_LABELS } from '@/domain/tasks/recurrence'
 import { TASK_PRIORITIES, TASK_STATUSES } from '@/domain/tasks/task'
 import { toDateInputValue } from '../../shared/format'
+import { submitFormData } from '../../shared/formSubmit'
 import { SectionHeading } from '../../shared/headings'
 import { useBoardStore } from '../BoardStoreProvider'
 import { PRIORITY_LABELS, TASK_STATUS_LABELS } from '../labels'
@@ -69,7 +70,7 @@ function TaskForm({
     update(task.id, changedTaskFields(opened, formData), closeTask)
 
   return (
-    <form action={submit} className="flex flex-col gap-4">
+    <form onSubmit={submitFormData(submit)} className="flex flex-col gap-4">
       <fieldset disabled={readOnly} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="task-title">Title</Label>

@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/utilities/ui'
 import { callAction } from '../../shared/callAction'
+import { submitFormData } from '../../shared/formSubmit'
 import { previewNoteAction, saveNoteAction } from '../actions'
 import { NoteHtml } from './NoteHtml'
 
@@ -64,7 +65,7 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
     .filter((group) => group.tasks.length > 0)
 
   return (
-    <form action={submit} className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    <form onSubmit={submitFormData(submit)} className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="note-title">Title</Label>
