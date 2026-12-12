@@ -61,6 +61,7 @@ const recurIfCompleted = async (ctx: AppContext, previous: TaskStatus, task: Tas
       priority: task.priority,
       recurrence: task.recurrence,
       checklist: resetChecklist(task.checklist, newIds(task.checklist.length)),
+      pullRequests: [],
       dueDate: nextDueDate(task.recurrence, task.dueDate, ctx.clock.now(), ctx.clock.timeZone),
       status: 'todo',
       completedAt: null,
@@ -94,6 +95,7 @@ export const createTask = async (ctx: AppContext, input: CreateTaskInput): Promi
   const task = await ctx.tasks.create({
     ...fields,
     checklist: buildChecklist(texts, newIds(texts.length)),
+    pullRequests: [],
     projectId: project.id,
     position: positionBetween(max, null),
     ...applyStatusChange({ status: 'todo', completedAt: null }, status, ctx.clock.now()),
@@ -200,6 +202,8 @@ export const duplicateTask = async (ctx: AppContext, id: ID): Promise<Task> => {
   return ctx.tasks.create({
     ...task,
     checklist: task.checklist.map((item) => ({ ...item, id: crypto.randomUUID() })),
+    // The pull requests belong to the original task's work, not the copy's.
+    pullRequests: [],
     position: await slotBetween(
       ctx,
       task.projectId,

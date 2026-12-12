@@ -82,7 +82,13 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
     },
     async listSummaries(filter = {}) {
       return listTasks(filter).map(
-        ({ description: _description, acceptanceCriteria: _acceptanceCriteria, checklist: _checklist, ...summary }) =>
+        ({
+          description: _description,
+          acceptanceCriteria: _acceptanceCriteria,
+          checklist: _checklist,
+          pullRequests: _pullRequests,
+          ...summary
+        }) =>
           summary,
       )
     },
@@ -128,6 +134,13 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
       const current = tasks.get(id)
       if (!current) throw new NotFoundError('Task', id)
       const task = { ...current, checklist: change(current.checklist), updatedAt: stamp() }
+      tasks.set(id, task)
+      return task
+    },
+    async updatePullRequests(id, change) {
+      const current = tasks.get(id)
+      if (!current) throw new NotFoundError('Task', id)
+      const task = { ...current, pullRequests: change(current.pullRequests), updatedAt: stamp() }
       tasks.set(id, task)
       return task
     },

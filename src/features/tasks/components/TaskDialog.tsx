@@ -23,6 +23,7 @@ import { PRIORITY_LABELS, TASK_STATUS_LABELS } from '../labels'
 import { changedTaskFields, taskFormValues } from '../taskForm'
 import { useTaskMutations } from '../useTaskMutations'
 import { TaskChecklist } from './TaskChecklist'
+import { TaskPullRequests } from './TaskPullRequests'
 
 export function TaskDialog({
   readOnly,
@@ -147,6 +148,8 @@ function TaskForm({
       </fieldset>
 
       <TaskChecklist task={task} readOnly={readOnly} />
+
+      <TaskPullRequests task={task} />
 
       <div className="flex flex-col gap-2 rounded-md border p-3">
         <div className="flex items-center justify-between">
