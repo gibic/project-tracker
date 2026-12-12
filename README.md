@@ -167,4 +167,17 @@ The app deploys like any other Next.js application (VPS, Docker, Coolify, and si
 
 On Vercel, the `vercel-build` script (`scripts/vercel-build.mjs`) runs `payload migrate` before `next build` on Production deployments, using `DATABASE_URL_UNPOOLED` when it is set. A failed migration fails the build, so the deployment is not promoted. Preview deployments skip migrations unless `PREVIEW_MIGRATIONS=true`; set it only when Preview has its own database (for example a Neon branch per preview), never when it shares the production `DATABASE_URL`.
 
+### Rolling back past the Review status
+
+Rolling back the app (for example with Vercel's Instant Rollback) does not undo migrations. Builds from before `20261212_025530_add_task_review_status` have no Review column: tasks whose status is `review` stay in the database but do not appear on their board, and their project's progress leaves them out. To roll back past that release:
+
+1. Move traffic to the previous build first. It cannot set `review`, so no new Review tasks appear after the next step.
+2. Move the remaining Review tasks to a status that build shows:
+
+   ```sql
+   UPDATE tasks SET status = 'in_progress' WHERE status = 'review';
+   ```
+
+Leave the `review` enum value in place; the previous build ignores it. Rolling forward again needs no other step.
+
 On Vercel, set `DATABASE_URL` to Neon's pooled connection string (the host contains `-pooler`; the Neon integration sets it by default). Every function instance keeps its own small pool (5 connections, `DATABASE_POOL_MAX`), and `attachDatabasePool` from `@vercel/functions` closes idle connections before Fluid compute suspends an instance.
