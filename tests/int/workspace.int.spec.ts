@@ -310,6 +310,20 @@ describe('Payload repositories', () => {
     })
   })
 
+  it('checks an update precondition on the stored task, under the lock, before writing', async () => {
+    const project = await createProject(alice, { name: 'Precondition' })
+    const task = await createTask(alice, { projectId: project.id, title: 'Locked read' })
+    await moveTask(alice, { taskId: task.id, status: 'done' })
+    const seen: string[] = []
+    const refuse = (current: { status: string }) => {
+      seen.push(current.status)
+      throw new ValidationError('refused')
+    }
+    await expect(alice.tasks.update(task.id, { title: 'changed' }, refuse)).rejects.toThrow('refused')
+    expect(seen).toEqual(['done'])
+    expect((await getProjectBoard(alice, project.id)).tasks[0]).toMatchObject({ title: 'Locked read', status: 'done' })
+  })
+
   // A trigger makes one delete fail part-way; the project and all its tasks must still be there.
   it.each([
     ['the project', 'projects', 'id'],

@@ -129,7 +129,8 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
       tasks.set(task.id, task)
       return task
     },
-    async update(id, patch) {
+    async update(id, patch, precondition) {
+      precondition?.(tasks.get(id)!)
       const task = { ...tasks.get(id)!, ...patch, updatedAt: stamp() }
       tasks.set(id, task)
       return task

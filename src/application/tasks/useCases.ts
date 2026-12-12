@@ -39,6 +39,13 @@ const assertMayChangeStatus = (from: TaskStatus, to: TaskStatus, { canReopen = t
   }
 }
 
+/**
+ * The same check again on the stored task, under the write's lock: the owner may have marked the task
+ * done after this request read it. Only callers that may not reopen need it.
+ */
+const statusPrecondition = (to: TaskStatus, options: StatusChangeOptions) =>
+  options.canReopen === false ? (current: Task) => assertMayChangeStatus(current.status, to, options) : undefined
+
 const newIds = (count: number): ID[] => Array.from({ length: count }, () => crypto.randomUUID())
 
 const requireTask = async (ctx: AppContext, id: ID): Promise<Task> => {
@@ -131,11 +138,11 @@ export const updateTask = async (
   const status = parseTaskStatus(input.status)
   assertMayChangeStatus(task.status, status, options)
   const max = await ctx.tasks.maxPosition(task.projectId, status)
-  const updated = await ctx.tasks.update(id, {
-    ...fields,
-    ...applyStatusChange(task, status, ctx.clock.now()),
-    position: positionBetween(max, null),
-  })
+  const updated = await ctx.tasks.update(
+    id,
+    { ...fields, ...applyStatusChange(task, status, ctx.clock.now()), position: positionBetween(max, null) },
+    statusPrecondition(status, options),
+  )
   return recurIfCompleted(ctx, task.status, updated)
 }
 
@@ -209,7 +216,11 @@ export const moveTask = async (
     position = positionBetween(await ctx.tasks.maxPosition(task.projectId, status), null)
   }
 
-  const moved = await ctx.tasks.update(task.id, { ...applyStatusChange(task, status, ctx.clock.now()), position })
+  const moved = await ctx.tasks.update(
+    task.id,
+    { ...applyStatusChange(task, status, ctx.clock.now()), position },
+    statusPrecondition(status, options),
+  )
   return recurIfCompleted(ctx, task.status, moved)
 }
 

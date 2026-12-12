@@ -204,10 +204,13 @@ export const createPayloadTaskRepository = (scope: RepositoryScope): TaskReposit
     },
 
     // Locked: Payload rewrites the whole row, which would undo a concurrent change (see `withRowLock`).
-    update: (id, patch) =>
-      withRowLock(scope, 'tasks', id, async (inTransaction) =>
-        toTask(await payload.update({ collection: 'tasks', id: toDbId(id), data: toData(patch), ...inTransaction() })),
-      ),
+    update: (id, patch, precondition) =>
+      withRowLock(scope, 'tasks', id, async (inTransaction) => {
+        if (precondition) {
+          precondition(toTask(await payload.findByID({ collection: 'tasks', id: toDbId(id), ...inTransaction() })))
+        }
+        return toTask(await payload.update({ collection: 'tasks', id: toDbId(id), data: toData(patch), ...inTransaction() }))
+      }),
 
     // The read happens under the lock too, so `change` always gets the latest saved list.
     updateChecklist: (id, change) =>

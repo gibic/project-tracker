@@ -75,7 +75,11 @@ export interface TaskRepository {
   /** Lowest position in a project column greater than `after`, or null when nothing is below it. */
   nextPosition(projectId: ID, status: TaskStatus, after: number): Promise<number | null>
   create(data: NewTask): Promise<Task>
-  update(id: ID, patch: Partial<Omit<NewTask, 'projectId'>>): Promise<Task>
+  /**
+   * With `precondition`, it runs on the task as stored, read under the same lock as the write; if it
+   * throws, nothing is written. Use it for rules that a change made since the caller's read could break.
+   */
+  update(id: ID, patch: Partial<Omit<NewTask, 'projectId'>>, precondition?: (current: Task) => void): Promise<Task>
   /**
    * Replaces the checklist with `change(current checklist)`, atomically: parallel calls for one
    * task run one after another, each on the list the previous one saved. If `change` throws,
