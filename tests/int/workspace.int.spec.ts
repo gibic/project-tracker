@@ -121,10 +121,11 @@ describe('Payload repositories', () => {
     await createTask(alice, { projectId: project.id, title: 'Open' })
     await createTask(alice, { projectId: project.id, title: 'Done 1', status: 'done' })
     await createTask(alice, { projectId: project.id, title: 'Done 2', status: 'done' })
+    await createTask(alice, { projectId: project.id, title: 'Check me', status: 'review' })
     await createTask(bob, { projectId: other.id, title: 'Not yours', status: 'done' })
 
     expect(await alice.tasks.countByStatus([project.id, other.id])).toEqual({
-      [project.id]: { todo: 1, in_progress: 0, done: 2 },
+      [project.id]: { todo: 1, in_progress: 0, review: 1, done: 2 },
     })
     expect(await alice.tasks.countCompletedSince([project.id], new Date(Date.now() - 60_000))).toBe(2)
   })

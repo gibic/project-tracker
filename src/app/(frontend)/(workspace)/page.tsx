@@ -84,22 +84,26 @@ function TaskRows({ tasks, tone }: { tasks: DashboardTask[]; tone?: 'danger' }) 
 }
 
 export default async function DashboardPage() {
-  const { projects, overdue, dueSoon, inProgress, recentNotes, totals } = await getDashboard(await getAppContext())
+  const { projects, overdue, dueSoon, inProgress, inReview, recentNotes, totals } = await getDashboard(await getAppContext())
 
   return (
     <>
       <PageHeader title="Dashboard" />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Overdue" value={overdue.length} tone="danger" />
+        <Stat label="Needs review" value={inReview.length} />
         <Stat label="Open tasks" value={totals.openTasks} />
         <Stat label="Done this week" value={totals.doneThisWeek} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <TaskSection title="Overdue" tasks={overdue} empty="Nothing overdue." tone="danger" />
-        <TaskSection title="Due in the next 7 days" tasks={dueSoon} empty="Nothing due soon." />
-        <TaskSection title="In progress" tasks={inProgress} empty="Nothing in progress." />
+        <div className="grid gap-4 sm:grid-cols-2 lg:col-span-3 xl:grid-cols-4">
+          <TaskSection title="Overdue" tasks={overdue} empty="Nothing overdue." tone="danger" />
+          <TaskSection title="Due in the next 7 days" tasks={dueSoon} empty="Nothing due soon." />
+          <TaskSection title="In progress" tasks={inProgress} empty="Nothing in progress." />
+          <TaskSection title="Needs review" tasks={inReview} empty="Nothing waiting for review." />
+        </div>
 
         <Card className="lg:col-span-2">
           <CardHeader>

@@ -1,13 +1,14 @@
 import { createMcpHandler } from '@modelcontextprotocol/server'
 import { describe, expect, it } from 'vitest'
 
+import { mcpPolicyFromEnv, type McpPolicy } from '@/features/mcp/policy'
 import { createMcpServer } from '@/features/mcp/server'
 import { createInMemoryContext } from './inMemoryContext'
 
 /** Drives the MCP server over its real HTTP handler, backed by in-memory repositories. */
-const setup = () => {
+const setup = (policy?: McpPolicy) => {
   const env = createInMemoryContext()
-  const handler = createMcpHandler(() => createMcpServer(env.ctx))
+  const handler = createMcpHandler(() => createMcpServer(env.ctx, policy))
   let seq = 0
 
   const rpc = async (method: string, params: Record<string, unknown> = {}) => {
@@ -35,8 +36,19 @@ const setup = () => {
     return { isError: Boolean(result.isError), text, data: result.isError ? null : tryJson(text) }
   }
 
-  return { ...env, rpc, call }
+  /** True when the call is refused, whether by input validation or by a business rule. */
+  const refused = async (name: string, args: Record<string, unknown> = {}) => {
+    try {
+      return (await call(name, args)).isError
+    } catch {
+      return true
+    }
+  }
+
+  return { ...env, rpc, call, refused }
 }
+
+const OWNER_POLICY: McpPolicy = { allowDone: true, allowDelete: true }
 
 const tryJson = (text: string) => {
   try {
@@ -73,7 +85,7 @@ describe('mcp server', () => {
   })
 
   it('creates a project, tasks and a linked note', async () => {
-    const { call } = setup()
+    const { call } = setup(OWNER_POLICY)
     const project = (await call('create_project', { name: 'Launch', color: 'sky' })).data
     const task = (await call('create_task', { projectId: project.id, title: 'Ship', dueDate: '2026-10-25' })).data
     expect(task).toMatchObject({ status: 'todo', priority: 'medium', dueDate: '2026-10-25T12:00:00.000Z' })
@@ -130,5 +142,46 @@ describe('mcp server', () => {
     const result = await call('create_task', { projectId: project.id, title: 'Late', dueDate: '2026-12-11T00:00:00+07:00' })
     expect(result).toMatchObject({ isError: true, text: expect.stringMatching(/YYYY-MM-DD/) })
     expect(store.tasks.size).toBe(0)
+  })
+
+  it('keeps done and deletes for the owner by default', async () => {
+    const { rpc, call, refused, store } = setup()
+    const { result } = await rpc('tools/list')
+    const names: string[] = result.tools.map((t: { name: string }) => t.name)
+    expect(names.filter((n) => n.startsWith('delete_'))).toEqual(['delete_checklist_item'])
+
+    const project = (await call('create_project', { name: 'Agents' })).data
+    const task = (await call('create_task', { projectId: project.id, title: 'Build it' })).data
+
+    expect(await refused('update_task', { taskId: task.id, status: 'done' })).toBe(true)
+    expect(await refused('move_task', { taskId: task.id, status: 'done' })).toBe(true)
+    expect(await refused('create_task', { projectId: project.id, title: 'Sneaky', status: 'done' })).toBe(true)
+    expect([...store.tasks.values()].map((t) => t.status)).toEqual(['todo'])
+
+    const reviewed = (await call('move_task', { taskId: task.id, status: 'review' })).data
+    expect(reviewed).toMatchObject({ status: 'review', completedAt: null })
+
+    const board = (await call('get_project', { projectId: project.id })).data
+    expect(board.project.progress).toMatchObject({ done: 0, total: 1, byStatus: { review: 1 } })
+    const dashboard = (await call('get_dashboard')).data
+    expect(dashboard.inReview.map((t: { title: string }) => t.title)).toEqual(['Build it'])
+  })
+
+  it('lets agents finish and delete when the owner opts in', async () => {
+    const { rpc, call } = setup(OWNER_POLICY)
+    const { result } = await rpc('tools/list')
+    const names = result.tools.map((t: { name: string }) => t.name)
+    expect(names).toEqual(expect.arrayContaining(['delete_project', 'delete_task', 'delete_note']))
+
+    const project = (await call('create_project', { name: 'Trusted' })).data
+    const task = (await call('create_task', { projectId: project.id, title: 'Ship' })).data
+    expect((await call('move_task', { taskId: task.id, status: 'done' })).data).toMatchObject({ status: 'done' })
+    expect((await call('delete_task', { taskId: task.id })).isError).toBe(false)
+  })
+
+  it('reads the policy from the environment, restricted unless set to true', () => {
+    expect(mcpPolicyFromEnv({})).toEqual({ allowDone: false, allowDelete: false })
+    expect(mcpPolicyFromEnv({ MCP_ALLOW_DONE: '1', MCP_ALLOW_DELETE: 'yes' })).toEqual({ allowDone: false, allowDelete: false })
+    expect(mcpPolicyFromEnv({ MCP_ALLOW_DONE: 'true', MCP_ALLOW_DELETE: 'true' })).toEqual({ allowDone: true, allowDelete: true })
   })
 })

@@ -6,12 +6,13 @@ import { ValidationError } from '../shared/errors'
 import { oneOf, optionalText, requireText } from '../shared/validation'
 import { parseRecurrence, type TaskRecurrence } from './recurrence'
 
-export const TASK_STATUSES = ['todo', 'in_progress', 'done'] as const
+export const TASK_STATUSES = ['todo', 'in_progress', 'review', 'done'] as const
 export type TaskStatus = (typeof TASK_STATUSES)[number]
 
 export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To do',
   in_progress: 'In progress',
+  review: 'Review',
   done: 'Done',
 }
 

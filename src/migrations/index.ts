@@ -5,6 +5,7 @@ import * as migration_20261115_111646_add_task_recurrence from './20261115_11164
 import * as migration_20261115_112652_add_search from './20261115_112652_add_search';
 import * as migration_20261115_130500_add_task_checklist from './20261115_130500_add_task_checklist';
 import * as migration_20261116_150138_add_task_board_indexes from './20261116_150138_add_task_board_indexes';
+import * as migration_20261212_025530_add_task_review_status from './20261212_025530_add_task_review_status';
 
 export const migrations = [
   {
@@ -40,6 +41,11 @@ export const migrations = [
   {
     up: migration_20261116_150138_add_task_board_indexes.up,
     down: migration_20261116_150138_add_task_board_indexes.down,
-    name: '20261116_150138_add_task_board_indexes'
+    name: '20261116_150138_add_task_board_indexes',
+  },
+  {
+    up: migration_20261212_025530_add_task_review_status.up,
+    down: migration_20261212_025530_add_task_review_status.down,
+    name: '20261212_025530_add_task_review_status'
   },
 ];

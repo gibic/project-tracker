@@ -3,6 +3,7 @@
 import {
   ArrowLeftIcon,
   CircleCheckIcon,
+  CircleDashedIcon,
   CircleDotIcon,
   CircleIcon,
   FilePlusIcon,
@@ -70,6 +71,7 @@ const MAX_LENGTH: Record<Page['kind'], number> = {
 const STATUS_ICON: Record<TaskStatus, LucideIcon> = {
   todo: CircleIcon,
   in_progress: CircleDotIcon,
+  review: CircleDashedIcon,
   done: CircleCheckIcon,
 }
 

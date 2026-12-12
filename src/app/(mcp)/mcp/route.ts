@@ -1,5 +1,6 @@
 import { createMcpHandler } from '@modelcontextprotocol/server'
 
+import { mcpPolicyFromEnv } from '@/features/mcp/policy'
 import { createMcpServer } from '@/features/mcp/server'
 import { getBearerUser } from '@/features/oauth/bearer'
 import { protectedResourceMetadataUrl, publicOrigin, readBearerToken } from '@/features/oauth/http'
@@ -22,13 +23,16 @@ const unauthorized = (request: Request, invalidToken: boolean) => {
   )
 }
 
+/** Read once per instance: done and deletes stay with the owner unless MCP_ALLOW_DONE / MCP_ALLOW_DELETE are true. */
+const policy = mcpPolicyFromEnv(process.env)
+
 const handle = async (request: Request): Promise<Response> => {
   const token = readBearerToken(request)
   const user = token ? await getBearerUser(token) : null
   if (!user) return unauthorized(request, Boolean(token))
 
   const ctx = createAppContext(await getPayloadClient(), user)
-  const handler = createMcpHandler(() => createMcpServer(ctx), {
+  const handler = createMcpHandler(() => createMcpServer(ctx, policy), {
     onerror: (error) => console.error('[mcp]', error),
   })
   try {

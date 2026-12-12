@@ -132,6 +132,9 @@ describe('tasks', () => {
     expect(computeProgress([])).toMatchObject({ total: 0, percent: 0 })
     const progress = computeProgress([task({ status: 'done' }), task(), task({ status: 'in_progress' })])
     expect(progress).toMatchObject({ total: 3, done: 1, percent: 33, byStatus: { todo: 1, in_progress: 1, done: 1 } })
+    // Review is not done yet: it counts toward the total, not the completed share.
+    const withReview = computeProgress([task({ status: 'review' }), task({ status: 'done' })])
+    expect(withReview).toMatchObject({ total: 2, done: 1, percent: 50, byStatus: { review: 1, done: 1 } })
   })
 })
 
