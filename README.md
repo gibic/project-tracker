@@ -171,8 +171,9 @@ On Vercel, the `vercel-build` script (`scripts/vercel-build.mjs`) runs `payload 
 
 Rolling back the app (for example with Vercel's Instant Rollback) does not undo migrations. Builds from before `20261212_025530_add_task_review_status` have no Review column: tasks whose status is `review` stay in the database but do not appear on their board, and their project's progress leaves them out. To roll back past that release:
 
-1. Move traffic to the previous build first. It cannot set `review`, so no new Review tasks appear after the next step.
-2. Move the remaining Review tasks to a status that build shows:
+1. Move traffic to the previous build first. It cannot set `review`.
+2. Wait until requests still running on the newer build have finished (on Vercel, at least the function's max duration), so none of them can set `review` after the next step. Pause any agents first if they are mid-task.
+3. Move the remaining Review tasks to a status that build shows. The update is safe to run again if you are unsure a late write slipped through:
 
    ```sql
    UPDATE tasks SET status = 'in_progress' WHERE status = 'review';
