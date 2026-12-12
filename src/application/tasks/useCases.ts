@@ -81,6 +81,8 @@ const recurIfCompleted = async (ctx: AppContext, previous: TaskStatus, task: Tas
       recurrence: task.recurrence,
       checklist: resetChecklist(task.checklist, newIds(task.checklist.length)),
       pullRequests: [],
+      // The next occurrence waits on the same tasks; a blocker that is done no longer blocks.
+      blockedBy: task.blockedBy,
       dueDate: nextDueDate(task.recurrence, task.dueDate, ctx.clock.now(), ctx.clock.timeZone),
       status: 'todo',
       completedAt: null,
@@ -115,6 +117,7 @@ export const createTask = async (ctx: AppContext, input: CreateTaskInput): Promi
     ...fields,
     checklist: buildChecklist(texts, newIds(texts.length)),
     pullRequests: [],
+    blockedBy: [],
     projectId: project.id,
     position: positionBetween(max, null),
     ...applyStatusChange({ status: 'todo', completedAt: null }, status, ctx.clock.now()),
@@ -224,7 +227,10 @@ export const moveTask = async (
   return recurIfCompleted(ctx, task.status, moved)
 }
 
-/** Copies a task, checklist included (with fresh item ids), directly below the original in its column. */
+/**
+ * Copies a task, checklist (with fresh item ids) and blockers included, directly below the original in
+ * its column. Nothing waits on the copy yet.
+ */
 export const duplicateTask = async (ctx: AppContext, id: ID): Promise<Task> => {
   const { createdAt: _c, updatedAt: _u, ...original } = await requireEditableTask(ctx, id)
   const { id: _id, ...task } = original

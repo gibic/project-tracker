@@ -9,6 +9,7 @@ import type {
   TaskRepository,
 } from '@/application/ports/repositories'
 import type { Note } from '@/domain/notes/note'
+import type { BlockerLink } from '@/domain/tasks/dependencies'
 import type { Project } from '@/domain/projects/project'
 import type { Task } from '@/domain/tasks/task'
 
@@ -28,9 +29,24 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
   const tasks = new Map<string, Task>()
   const notes = new Map<string, Note>()
   // Like the `notes_rels` foreign keys (ON DELETE CASCADE): deleting a task drops it from notes.
+  // `tasks_rels` cascades the same way: a deleted task stops blocking others.
   const dropTaskFromNotes = (taskId: string) => {
     for (const note of notes.values()) note.taskIds = note.taskIds.filter((t) => t !== taskId)
+    for (const task of tasks.values()) {
+      if (task.blockedBy.includes(taskId)) task.blockedBy = task.blockedBy.filter((t) => t !== taskId)
+    }
   }
+  const blockerLinks = (filter: { taskIds?: string[]; blockerIds?: string[] }): BlockerLink[] =>
+    [...tasks.values()]
+      .sort((a, b) => Number(a.id) - Number(b.id))
+      .flatMap((t) => t.blockedBy.map((blockerId) => ({ taskId: t.id, blockerId })))
+      .filter(
+        (l) =>
+          tasks.has(l.blockerId) &&
+          (Boolean(filter.taskIds?.includes(l.taskId)) || Boolean(filter.blockerIds?.includes(l.blockerId))),
+      )
+  // Blocker changes take turns, like the advisory lock in the Payload adapter.
+  let blockerTurn: Promise<unknown> = Promise.resolve()
 
   const projectRepo: ProjectRepository = {
     async list(filter = {}) {
@@ -92,6 +108,7 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
           acceptanceCriteria: _acceptanceCriteria,
           checklist: _checklist,
           pullRequests: _pullRequests,
+          blockedBy: _blockedBy,
           ...summary
         }) =>
           summary,
@@ -149,6 +166,21 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
       const task = { ...current, pullRequests: change(current.pullRequests), updatedAt: stamp() }
       tasks.set(id, task)
       return task
+    },
+    async listBlockerLinks(filter) {
+      return blockerLinks(filter)
+    },
+    updateBlockedBy(id, change) {
+      const turn = blockerTurn.then(async () => {
+        const current = tasks.get(id)
+        if (!current) throw new NotFoundError('Task', id)
+        const blockedBy = await change(current.blockedBy, async (taskIds) => blockerLinks({ taskIds }))
+        const task = { ...tasks.get(id)!, blockedBy, updatedAt: stamp() }
+        tasks.set(id, task)
+        return task
+      })
+      blockerTurn = turn.catch(() => undefined)
+      return turn
     },
     async claimRecurrence(id) {
       const task = tasks.get(id)

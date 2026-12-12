@@ -3,6 +3,7 @@
 import { KanbanIcon, ListIcon, SearchIcon, XIcon } from 'lucide-react'
 import { useMemo } from 'react'
 
+import type { TaskDependencies } from '@/application/tasks/dependencies'
 import type { NoteSummary } from '@/domain/notes/note'
 import type { ID } from '@/domain/shared/types'
 
@@ -13,6 +14,7 @@ import { TASK_PRIORITIES, type TaskPriority } from '@/domain/tasks/task'
 import { cn } from '@/utilities/ui'
 import { useUIStore } from '../../shell/uiStore'
 import { useBoardStore } from '../BoardStoreProvider'
+import { DependenciesProvider } from '../DependenciesProvider'
 import { PRIORITY_LABELS } from '../labels'
 import { KanbanBoard } from './KanbanBoard'
 import { QuickAddTask } from './QuickAddTask'
@@ -23,10 +25,13 @@ import { TaskList } from './TaskList'
 export function TaskBoard({
   readOnly,
   notesByTask,
+  dependencies,
   hiddenDoneCount,
 }: {
   readOnly: boolean
   notesByTask: Record<ID, NoteSummary[]>
+  /** "Blocked by" / "blocks" per task; tasks without links are absent. */
+  dependencies: Record<ID, TaskDependencies>
   /** Done tasks the server left out; shown as a "Show all" link under the done tasks. */
   hiddenDoneCount: number
 }) {
@@ -43,6 +48,7 @@ export function TaskBoard({
   )
 
   return (
+    <DependenciesProvider dependencies={dependencies}>
     <div className="flex flex-col gap-4">
       {!readOnly && <QuickAddTask />}
 
@@ -110,5 +116,6 @@ export function TaskBoard({
 
       <TaskDialog readOnly={readOnly} notesByTask={notesByTask} />
     </div>
+    </DependenciesProvider>
   )
 }

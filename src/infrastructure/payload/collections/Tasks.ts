@@ -1,6 +1,7 @@
-import type { CollectionConfig } from 'payload'
+import type { CollectionConfig, Where } from 'payload'
 
 import { CHECKLIST_TEXT_MAX } from '@/domain/tasks/checklist'
+import { MAX_BLOCKERS } from '@/domain/tasks/dependencies'
 import { MAX_PULL_REQUESTS, PULL_REQUEST_STATES } from '@/domain/tasks/pullRequests'
 import { TASK_RECURRENCES, TASK_RECURRENCE_LABELS } from '@/domain/tasks/recurrence'
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_STATUS_LABELS } from '@/domain/tasks/task'
@@ -118,6 +119,23 @@ export const Tasks: CollectionConfig = {
         { name: 'title', type: 'text', required: true, maxLength: 300 },
         { name: 'url', type: 'text', required: true, maxLength: 500 },
       ],
+    },
+    {
+      // Only this side is stored; "blocks" is read from the other end (`listBlockerLinks`).
+      name: 'blockedBy',
+      type: 'relationship',
+      relationTo: 'tasks',
+      hasMany: true,
+      maxRows: MAX_BLOCKERS,
+      admin: {
+        description: 'Tasks that must be done before this one. Edits here skip the loop check of the workspace.',
+      },
+      filterOptions: ({ user, id }) => {
+        if (!user) return false
+        const and: Where[] = [{ owner: { equals: user.id } }]
+        if (id) and.push({ id: { not_equals: id } })
+        return { and }
+      },
     },
     { name: 'position', type: 'number', required: true, defaultValue: 0, admin: { position: 'sidebar' } },
     { name: 'completedAt', type: 'date', admin: { position: 'sidebar', readOnly: true } },

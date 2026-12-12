@@ -37,7 +37,7 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function ProjectPage(props: Props) {
-  const { project, tasks, hiddenDoneCount, notes, notesByTask } = await loadBoard(...(await readArgs(props)))
+  const { project, tasks, hiddenDoneCount, notes, notesByTask, dependencies } = await loadBoard(...(await readArgs(props)))
   const readOnly = project.status === 'archived'
 
   return (
@@ -63,7 +63,12 @@ export default async function ProjectPage(props: Props) {
 
       <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <BoardStoreProvider projectId={project.id} projectColor={project.color} tasks={tasks}>
-          <TaskBoard readOnly={readOnly} notesByTask={notesByTask} hiddenDoneCount={hiddenDoneCount} />
+          <TaskBoard
+            readOnly={readOnly}
+            notesByTask={notesByTask}
+            dependencies={dependencies}
+            hiddenDoneCount={hiddenDoneCount}
+          />
           <Suspense>
             <OpenTaskFromUrl />
           </Suspense>

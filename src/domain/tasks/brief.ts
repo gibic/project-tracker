@@ -36,16 +36,19 @@ export type RequiredBriefField = 'description' | 'acceptanceCriteria'
 export type OptionalBriefField = 'repo' | 'spec'
 
 export interface BriefReadiness {
-  /** True when nothing in `missing` is left; an agent can start. */
+  /** True when nothing in `missing` is left and the task is not blocked; an agent can start. */
   ready: boolean
   missing: RequiredBriefField[]
   notSet: OptionalBriefField[]
+  /** True while a task it is blocked by is not done. */
+  blocked: boolean
 }
 
 export const briefReadiness = (
   task: Pick<Task, 'description' | 'acceptanceCriteria'>,
   repo: string,
   specCount: number,
+  blocked = false,
 ): BriefReadiness => {
   const missing: RequiredBriefField[] = []
   if (!task.description.trim()) missing.push('description')
@@ -53,5 +56,5 @@ export const briefReadiness = (
   const notSet: OptionalBriefField[] = []
   if (!repo.trim()) notSet.push('repo')
   if (specCount === 0) notSet.push('spec')
-  return { ready: missing.length === 0, missing, notSet }
+  return { ready: missing.length === 0 && !blocked, missing, notSet, blocked }
 }

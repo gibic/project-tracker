@@ -2,16 +2,26 @@ import type { PostgresAdapter } from '@payloadcms/db-postgres'
 import type { Where } from 'payload'
 
 import type { NewTask, StatusCounts, TaskFilter, TaskRepository } from '@/application/ports/repositories'
+import type { BlockerLink } from '@/domain/tasks/dependencies'
 import type { Task, TaskStatus, TaskSummary } from '@/domain/tasks/task'
 import type { Task as TaskDoc } from '@/payload-types'
 
 import { sql } from '@payloadcms/db-postgres'
 import { sortChecklist } from '@/domain/tasks/checklist'
 import { emptyStatusCounts } from '@/domain/tasks/progress'
-import { asUser, fromDbId, isNotFound, toDate, toDbId, withRowLock, type RepositoryScope } from './shared'
+import {
+  asUser,
+  fromDbId,
+  isNotFound,
+  toDate,
+  toDbId,
+  withRowLock,
+  type RepositoryScope,
+  type TransactionDb,
+} from './shared'
 
 const toTaskSummary = (
-  doc: Omit<TaskDoc, 'description' | 'acceptanceCriteria' | 'checklist' | 'pullRequests'>,
+  doc: Omit<TaskDoc, 'description' | 'acceptanceCriteria' | 'checklist' | 'pullRequests' | 'blockedBy'>,
 ): TaskSummary => ({
   id: fromDbId(doc.id),
   projectId: fromDbId(doc.project),
@@ -40,10 +50,17 @@ const toTask = (doc: TaskDoc): Task => ({
     })),
   ),
   pullRequests: (doc.pullRequests ?? []).map(({ repo, number, url, title, state }) => ({ repo, number, url, title, state })),
+  blockedBy: (doc.blockedBy ?? []).map(fromDbId),
 })
 
-// The checklist is a separate table; leaving it out of `select` also skips its join.
-const summarySelect = { description: false, acceptanceCriteria: false, checklist: false, pullRequests: false } as const
+// The checklist and blockers are separate tables; leaving them out of `select` also skips their joins.
+const summarySelect = {
+  description: false,
+  acceptanceCriteria: false,
+  checklist: false,
+  pullRequests: false,
+  blockedBy: false,
+} as const
 
 const isEmptyFilter = (filter: TaskFilter) => filter.ids?.length === 0 || filter.projectIds?.length === 0
 
@@ -63,7 +80,7 @@ interface StatusCountRow extends Record<string, unknown> {
 }
 
 const toData = (data: Partial<NewTask>) => {
-  const { projectId, dueDate, completedAt, checklist, pullRequests, ...rest } = data
+  const { projectId, dueDate, completedAt, checklist, pullRequests, blockedBy, ...rest } = data
   return {
     ...rest,
     ...(checklist !== undefined && {
@@ -72,10 +89,52 @@ const toData = (data: Partial<NewTask>) => {
     ...(pullRequests !== undefined && {
       pullRequests: pullRequests.map(({ repo, number, url, title, state }) => ({ repo, number, url, title, state })),
     }),
+    ...(blockedBy !== undefined && { blockedBy: blockedBy.map(toDbId) }),
     ...(projectId !== undefined && { project: toDbId(projectId) }),
     ...(dueDate !== undefined && { dueDate: dueDate?.toISOString() ?? null }),
     ...(completedAt !== undefined && { completedAt: completedAt?.toISOString() ?? null }),
   }
+}
+
+interface BlockerLinkRow extends Record<string, unknown> {
+  task_id: number
+  blocker_id: number
+}
+
+
+const dbIds = (ids: string[] | undefined): number[] => (ids ?? []).map(toDbId).filter((id) => id > 0)
+
+const idList = (ids: number[]) =>
+  sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `,
+  )
+
+/*
+ * `blockedBy` rows of Payload's `tasks_rels` table. Raw SQL skips access control, so both ends must
+ * be the user's tasks (an admin edit could point elsewhere).
+ */
+const selectBlockerLinks = async (
+  db: TransactionDb,
+  ownerId: number,
+  filter: { taskIds?: string[]; blockerIds?: string[] },
+): Promise<BlockerLink[]> => {
+  const taskIds = dbIds(filter.taskIds)
+  const blockerIds = dbIds(filter.blockerIds)
+  if (taskIds.length === 0 && blockerIds.length === 0) return []
+  const matches = [
+    ...(taskIds.length ? [sql`r.parent_id IN (${idList(taskIds)})`] : []),
+    ...(blockerIds.length ? [sql`r.tasks_id IN (${idList(blockerIds)})`] : []),
+  ]
+  const { rows } = await db.execute<BlockerLinkRow>(sql`
+    SELECT r.parent_id AS task_id, r.tasks_id AS blocker_id
+    FROM tasks_rels r
+    JOIN tasks t ON t.id = r.parent_id AND t.owner_id = ${ownerId}
+    JOIN tasks b ON b.id = r.tasks_id AND b.owner_id = ${ownerId}
+    WHERE r.path = 'blockedBy' AND (${sql.join(matches, sql` OR `)})
+    ORDER BY r.parent_id, r."order", r.id
+  `)
+  return rows.map((row) => ({ taskId: fromDbId(row.task_id), blockerId: fromDbId(row.blocker_id) }))
 }
 
 const toWhere = (filter: TaskFilter): Where => {
@@ -236,6 +295,37 @@ export const createPayloadTaskRepository = (scope: RepositoryScope): TaskReposit
         })
         return toTask(doc)
       }),
+
+    listBlockerLinks: (filter) =>
+      selectBlockerLinks((payload.db as unknown as PostgresAdapter).drizzle, scope.user.id, filter),
+
+    /*
+     * The advisory lock makes blocker changes of one user take turns, and `linksOf` reads on the same
+     * transaction, after the turn started: two changes that each look fine alone (A waits on B,
+     * B waits on A) cannot both pass the loop check. It is taken before the row lock: saving a link
+     * takes a foreign-key lock on the blocker's row, so a turn that already held one task's row lock
+     * while waiting for the turn could deadlock with the turn that writes a link to that task.
+     */
+    updateBlockedBy: (id, change) =>
+      withRowLock(
+        scope,
+        'tasks',
+        id,
+        async (inTransaction, db) => {
+          const current = toTask(await payload.findByID({ collection: 'tasks', id: toDbId(id), ...inTransaction() }))
+          const blockedBy = await change(current.blockedBy, (taskIds) => selectBlockerLinks(db, scope.user.id, { taskIds }))
+          const doc = await payload.update({
+            collection: 'tasks',
+            id: toDbId(id),
+            data: toData({ blockedBy }),
+            ...inTransaction(),
+          })
+          return toTask(doc)
+        },
+        async (db) => {
+          await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('task-blockers'), ${scope.user.id})`)
+        },
+      ),
 
     // Raw SQL because Payload's update-by-where reads then writes, which two requests can both pass.
     // Raw SQL skips access control, so it filters on `owner_id` itself (like `countByStatus`).

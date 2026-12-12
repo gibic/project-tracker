@@ -14,6 +14,7 @@ import {
   type BriefReadiness,
 } from '@/domain/tasks/brief'
 import { requireProject } from '../projects/useCases'
+import { getTaskDependencies, type TaskDependencies } from './dependencies'
 
 /** A spec note in a brief. `truncated` means the body was cut; get_note returns all of it. */
 export type BriefSpec = Note & { truncated: boolean }
@@ -29,6 +30,8 @@ export interface TaskBrief {
   moreSpecs: NoteSummary[]
   /** Other notes linked to the task, without bodies. */
   relatedNotes: NoteSummary[]
+  /** Tasks this one is blocked by and tasks waiting on it, from any project. */
+  dependencies: TaskDependencies
   readiness: BriefReadiness
 }
 
@@ -38,9 +41,10 @@ export const getTaskBrief = async (ctx: AppContext, id: ID): Promise<TaskBrief> 
   if (!task) throw new NotFoundError('Task', id)
   const project = await requireProject(ctx, task.projectId)
 
-  const [taskNotes, projectSpecs] = await Promise.all([
+  const [taskNotes, projectSpecs, dependencies] = await Promise.all([
     ctx.notes.list({ taskIds: [task.id] }),
     ctx.notes.list({ projectId: project.id, tag: SPEC_TAG }),
+    getTaskDependencies(ctx, task.id),
   ])
   const taskSpecs = taskNotes.filter((n) => n.tags.includes(SPEC_TAG))
   const specSummaries = [...taskSpecs, ...projectSpecs.filter((n) => !taskSpecs.some((t) => t.id === n.id))]
@@ -64,6 +68,7 @@ export const getTaskBrief = async (ctx: AppContext, id: ID): Promise<TaskBrief> 
     specs,
     moreSpecs: specSummaries.slice(MAX_BRIEF_SPECS),
     relatedNotes: taskNotes.filter((n) => !n.tags.includes(SPEC_TAG)),
-    readiness: briefReadiness(task, project.repo, specSummaries.length),
+    dependencies,
+    readiness: briefReadiness(task, project.repo, specSummaries.length, dependencies.blocked),
   }
 }

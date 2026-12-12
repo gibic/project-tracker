@@ -9,6 +9,7 @@ import { NotFoundError } from '@/domain/shared/errors'
 import { definedFields } from '@/domain/shared/validation'
 import { progressFromCounts, type Progress } from '@/domain/tasks/progress'
 import { compareByPosition } from '@/domain/tasks/task'
+import { loadDependencies, type TaskDependencies } from '../tasks/dependencies'
 
 export interface ProjectWithProgress extends Project {
   progress: Progress
@@ -73,6 +74,8 @@ export interface ProjectBoard {
   notes: NoteSummary[]
   /** Notes attached to individual tasks, keyed by task id. */
   notesByTask: Record<ID, NoteSummary[]>
+  /** "Blocked by" and "blocks" of the tasks in `tasks`, keyed by task id; tasks without links are absent. */
+  dependencies: Record<ID, TaskDependencies>
 }
 
 export const getProjectBoard = async (
@@ -95,9 +98,10 @@ export const getProjectBoard = async (
   const progress = progressFromCounts(counts[id] ?? {})
 
   const taskIds = tasks.map((t) => t.id)
-  const [projectNotes, taskNotes] = await Promise.all([
+  const [projectNotes, taskNotes, dependencies] = await Promise.all([
     ctx.notes.list({ projectId: id }),
     taskIds.length ? ctx.notes.list({ taskIds }) : Promise.resolve([]),
+    loadDependencies(ctx, taskIds),
   ])
 
   const visible = new Set(taskIds)
@@ -115,5 +119,6 @@ export const getProjectBoard = async (
     hiddenDoneCount: Math.max(0, progress.byStatus.done - done.length),
     notes: projectNotes,
     notesByTask,
+    dependencies,
   }
 }

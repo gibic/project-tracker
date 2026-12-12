@@ -24,6 +24,7 @@ import {
   updateChecklistItem,
   updateTask,
 } from '@/application/tasks/useCases'
+import { addTaskBlocker, getTaskDependencies, removeTaskBlocker } from '@/application/tasks/dependencies'
 import { NotFoundError, ValidationError } from '@/domain/shared/errors'
 import { createInMemoryContext } from './inMemoryContext'
 
@@ -515,7 +516,7 @@ describe('task brief', () => {
       ['API spec', 'Project-wide spec', false],
     ])
     expect(brief.relatedNotes.map((n) => n.title)).toEqual(['Ideas'])
-    expect(brief.readiness).toEqual({ ready: true, missing: [], notSet: [] })
+    expect(brief.readiness).toEqual({ ready: true, missing: [], notSet: [], blocked: false })
 
     const [summary] = await ctx.tasks.listSummaries({ ids: [task.id] })
     expect(summary).not.toHaveProperty('acceptanceCriteria')
@@ -528,6 +529,7 @@ describe('task brief', () => {
       ready: false,
       missing: ['description', 'acceptanceCriteria'],
       notSet: ['repo', 'spec'],
+      blocked: false,
     })
     await expect(getTaskBrief(ctx, '404')).rejects.toBeInstanceOf(NotFoundError)
   })
@@ -544,5 +546,88 @@ describe('task brief', () => {
     const board = await getProjectBoard(ctx, project.id)
     const next = board.tasks.find((t) => t.status === 'todo')
     expect(next?.acceptanceCriteria).toBe('Restore works')
+  })
+})
+
+describe('task dependencies', () => {
+  it('links tasks across projects and reads both sides', async () => {
+    const { ctx, project } = await setup()
+    const other = await createProject(ctx, { name: 'Backend', color: 'violet' })
+    const api = await createTask(ctx, { projectId: other.id, title: 'API' })
+    const ui = await createTask(ctx, { projectId: project.id, title: 'UI' })
+
+    const updated = await addTaskBlocker(ctx, { taskId: ui.id, blockerId: api.id })
+    expect(updated.blockedBy).toEqual([api.id])
+    // Adding it again changes nothing.
+    expect((await addTaskBlocker(ctx, { taskId: ui.id, blockerId: api.id })).blockedBy).toEqual([api.id])
+
+    const uiDeps = await getTaskDependencies(ctx, ui.id)
+    expect(uiDeps.blocked).toBe(true)
+    expect(uiDeps.blockedBy).toEqual([
+      { id: api.id, title: 'API', status: 'todo', project: { id: other.id, name: 'Backend', status: 'active' } },
+    ])
+    expect((await getTaskDependencies(ctx, api.id)).blocks.map((t) => t.title)).toEqual(['UI'])
+
+    const board = await getProjectBoard(ctx, project.id)
+    expect(board.dependencies[ui.id].blocked).toBe(true)
+
+    await moveTask(ctx, { taskId: api.id, status: 'done' })
+    expect((await getTaskDependencies(ctx, ui.id)).blocked).toBe(false)
+
+    await removeTaskBlocker(ctx, { taskId: ui.id, blockerId: api.id })
+    expect(await getTaskDependencies(ctx, ui.id)).toEqual({ blockedBy: [], blocks: [], blocked: false })
+  })
+
+  it('refuses self links, loops, unknown tasks and archived projects', async () => {
+    const { ctx, project } = await setup()
+    const a = await createTask(ctx, { projectId: project.id, title: 'A' })
+    const b = await createTask(ctx, { projectId: project.id, title: 'B' })
+    const c = await createTask(ctx, { projectId: project.id, title: 'C' })
+
+    await expect(addTaskBlocker(ctx, { taskId: a.id, blockerId: a.id })).rejects.toBeInstanceOf(ValidationError)
+    await addTaskBlocker(ctx, { taskId: a.id, blockerId: b.id })
+    await addTaskBlocker(ctx, { taskId: b.id, blockerId: c.id })
+    await expect(addTaskBlocker(ctx, { taskId: c.id, blockerId: a.id })).rejects.toThrow(/loop/)
+    await expect(addTaskBlocker(ctx, { taskId: a.id, blockerId: '404' })).rejects.toBeInstanceOf(NotFoundError)
+
+    const archived = await createProject(ctx, { name: 'Old', color: 'slate' })
+    const old = await createTask(ctx, { projectId: archived.id, title: 'Old' })
+    await setProjectArchived(ctx, archived.id, true)
+    await expect(addTaskBlocker(ctx, { taskId: old.id, blockerId: a.id })).rejects.toBeInstanceOf(ValidationError)
+    // A task in an archived project can still block an active one.
+    expect((await addTaskBlocker(ctx, { taskId: c.id, blockerId: old.id })).blockedBy).toEqual([old.id])
+  })
+
+  it('takes turns so two links cannot close a loop together', async () => {
+    const { ctx, project } = await setup()
+    const a = await createTask(ctx, { projectId: project.id, title: 'A' })
+    const b = await createTask(ctx, { projectId: project.id, title: 'B' })
+    const results = await Promise.allSettled([
+      addTaskBlocker(ctx, { taskId: a.id, blockerId: b.id }),
+      addTaskBlocker(ctx, { taskId: b.id, blockerId: a.id }),
+    ])
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected'])
+  })
+
+  it('drops links to deleted tasks; copies and next occurrences keep their blockers', async () => {
+    const { ctx, project } = await setup()
+    const blocker = await createTask(ctx, { projectId: project.id, title: 'Blocker' })
+    const gone = await createTask(ctx, { projectId: project.id, title: 'Gone' })
+    const weekly = await createTask(ctx, { projectId: project.id, title: 'Weekly', recurrence: 'weekly' })
+    await addTaskBlocker(ctx, { taskId: weekly.id, blockerId: blocker.id })
+    await addTaskBlocker(ctx, { taskId: weekly.id, blockerId: gone.id })
+    await deleteTask(ctx, gone.id)
+    expect((await getTaskDependencies(ctx, weekly.id)).blockedBy.map((t) => t.title)).toEqual(['Blocker'])
+
+    const copy = await duplicateTask(ctx, weekly.id)
+    expect(copy.blockedBy).toEqual([blocker.id])
+
+    await moveTask(ctx, { taskId: weekly.id, status: 'done' })
+    const { tasks } = await getProjectBoard(ctx, project.id)
+    const next = tasks.find((t) => t.title === 'Weekly' && t.status === 'todo' && t.id !== copy.id)!
+    expect(next.blockedBy).toEqual([blocker.id])
+    expect((await getTaskDependencies(ctx, blocker.id)).blocks.map((t) => t.id).sort()).toEqual(
+      [weekly.id, copy.id, next.id].sort(),
+    )
   })
 })

@@ -4,6 +4,7 @@ import type { Project, ProjectColor, ProjectStatus } from '@/domain/projects/pro
 import type { SearchKind } from '@/domain/search/search'
 import type { ID } from '@/domain/shared/types'
 import type { ChecklistItem } from '@/domain/tasks/checklist'
+import type { BlockerLink } from '@/domain/tasks/dependencies'
 import type { PullRequestLink } from '@/domain/tasks/pullRequests'
 import type { TaskRecurrence } from '@/domain/tasks/recurrence'
 import type { Task, TaskPriority, TaskStatus, TaskSummary } from '@/domain/tasks/task'
@@ -40,6 +41,7 @@ export interface NewTask {
   recurrence: TaskRecurrence | null
   checklist: ChecklistItem[]
   pullRequests: PullRequestLink[]
+  blockedBy: ID[]
   position: number
   completedAt: Date | null
 }
@@ -63,7 +65,7 @@ export type StatusCounts = Record<TaskStatus, number>
 
 export interface TaskRepository {
   list(filter?: TaskFilter): Promise<Task[]>
-  /** Like `list`, without `description` and `checklist`. Use it for lists that can grow without bound. */
+  /** Like `list`, without `description`, `checklist` and `blockedBy`. Use it for lists that can grow without bound. */
   listSummaries(filter?: TaskFilter): Promise<TaskSummary[]>
   /** Task counts per status, keyed by project id. Projects without tasks are absent. */
   countByStatus(projectIds: ID[]): Promise<Record<ID, StatusCounts>>
@@ -88,6 +90,21 @@ export interface TaskRepository {
   updateChecklist(id: ID, change: (items: ChecklistItem[]) => ChecklistItem[]): Promise<Task>
   /** Like `updateChecklist`, for the task's pull request links. */
   updatePullRequests(id: ID, change: (links: PullRequestLink[]) => PullRequestLink[]): Promise<Task>
+  /**
+   * Stored blocker links that touch these tasks: links whose blocked task is in `taskIds`, and links
+   * whose blocker is in `blockerIds`. Blocked task first, then the order the blockers were added.
+   */
+  listBlockerLinks(filter: { taskIds?: ID[]; blockerIds?: ID[] }): Promise<BlockerLink[]>
+  /**
+   * Replaces the task's `blockedBy` with `await change(current, linksOf)`, atomically. Blocker
+   * changes of one user run one at a time, and `linksOf` (like `listBlockerLinks({ taskIds })`)
+   * reads inside that turn, so a check across tasks in `change` (loops) sees every earlier change.
+   * If `change` throws, nothing is saved and the error propagates.
+   */
+  updateBlockedBy(
+    id: ID,
+    change: (current: ID[], linksOf: (taskIds: ID[]) => Promise<BlockerLink[]>) => Promise<ID[]>,
+  ): Promise<Task>
   /**
    * Atomically clears the task's recurrence. True only for the one caller that cleared it,
    * so concurrent completions create a single next occurrence.

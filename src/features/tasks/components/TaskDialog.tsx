@@ -23,6 +23,7 @@ import { PRIORITY_LABELS, TASK_STATUS_LABELS } from '../labels'
 import { changedTaskFields, taskFormValues } from '../taskForm'
 import { useTaskMutations } from '../useTaskMutations'
 import { TaskChecklist } from './TaskChecklist'
+import { TaskDependencyLinks } from './TaskDependencyLinks'
 import { TaskPullRequests } from './TaskPullRequests'
 
 export function TaskDialog({
@@ -148,6 +149,8 @@ function TaskForm({
       </fieldset>
 
       <TaskChecklist task={task} readOnly={readOnly} />
+
+      <TaskDependencyLinks task={task} readOnly={readOnly} />
 
       <TaskPullRequests task={task} />
 
