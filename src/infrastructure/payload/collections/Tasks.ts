@@ -30,6 +30,11 @@ export const Tasks: CollectionConfig = {
     { name: 'title', type: 'text', required: true, maxLength: 200 },
     { name: 'description', type: 'textarea' },
     {
+      name: 'acceptanceCriteria',
+      type: 'textarea',
+      admin: { description: 'What "done" means for this task (markdown). Agents check their work against it.' },
+    },
+    {
       name: 'project',
       type: 'relationship',
       relationTo: 'projects',

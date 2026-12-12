@@ -11,13 +11,22 @@ const toProject = (doc: ProjectDoc): Project => ({
   name: doc.name,
   description: doc.description ?? '',
   color: doc.color,
+  repo: doc.repo ?? '',
   status: doc.status,
   createdAt: new Date(doc.createdAt),
   updatedAt: new Date(doc.updatedAt),
 })
 
 // The `tasks` join is for the admin panel only; skip it here.
-const select = { name: true, description: true, color: true, status: true, createdAt: true, updatedAt: true } as const
+const select = {
+  name: true,
+  description: true,
+  color: true,
+  repo: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+} as const
 
 export const createPayloadProjectRepository = (scope: RepositoryScope): ProjectRepository => {
   const { payload } = scope

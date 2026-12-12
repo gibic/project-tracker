@@ -83,6 +83,21 @@ function TaskForm({
             rows={4}
           />
         </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="task-acceptance">Done when</Label>
+          <Textarea
+            id="task-acceptance"
+            name="acceptanceCriteria"
+            defaultValue={task.acceptanceCriteria}
+            rows={3}
+            maxLength={5000}
+            placeholder={'- Tests pass\n- Endpoint returns 404 for unknown ids'}
+            aria-describedby="task-acceptance-hint"
+          />
+          <p id="task-acceptance-hint" className="text-xs text-muted-foreground">
+            Acceptance criteria. Agents read them in the task brief and check their work against them.
+          </p>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <Label htmlFor="task-status">Status</Label>

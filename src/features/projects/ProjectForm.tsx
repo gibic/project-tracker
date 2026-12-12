@@ -21,7 +21,12 @@ export function ProjectForm({ project, onDone }: { project?: Project; onDone?: (
   const [color, setColor] = useState<ProjectColor>(project?.color ?? 'sky')
 
   const submit = (formData: FormData) => {
-    const input = { name: formData.get('name'), description: formData.get('description'), color }
+    const input = {
+      name: formData.get('name'),
+      description: formData.get('description'),
+      repo: formData.get('repo'),
+      color,
+    }
     startTransition(async () => {
       const result = await callAction(project ? updateProjectAction(project.id, input) : createProjectAction(input))
       if (!result.ok) return setError(result.error)
@@ -40,6 +45,20 @@ export function ProjectForm({ project, onDone }: { project?: Project; onDone?: (
       <div className="flex flex-col gap-2">
         <Label htmlFor="project-description">Description</Label>
         <Textarea id="project-description" name="description" defaultValue={project?.description} rows={3} />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="project-repo">Repository</Label>
+        <Input
+          id="project-repo"
+          name="repo"
+          defaultValue={project?.repo}
+          maxLength={200}
+          placeholder="owner/name or https://…"
+          aria-describedby="project-repo-hint"
+        />
+        <p id="project-repo-hint" className="text-xs text-muted-foreground">
+          Optional. Agents get it in every task brief for this project.
+        </p>
       </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-medium">Color</legend>

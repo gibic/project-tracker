@@ -15,6 +15,7 @@ import {
   updateProject,
 } from '@/application/projects/useCases'
 import { search } from '@/application/search/useCases'
+import { getTaskBrief } from '@/application/tasks/brief'
 import {
   addChecklistItem,
   createTask,
@@ -28,6 +29,7 @@ import {
 import { PROJECT_COLORS } from '@/domain/projects/project'
 import { MAX_SEARCH_LIMIT, MAX_SEARCH_QUERY, SEARCH_KINDS } from '@/domain/search/search'
 import { isDomainError } from '@/domain/shared/errors'
+import { SPEC_TAG } from '@/domain/tasks/brief'
 import { CHECKLIST_MAX_ITEMS, CHECKLIST_TEXT_MAX } from '@/domain/tasks/checklist'
 import { TASK_RECURRENCES } from '@/domain/tasks/recurrence'
 import { TASK_PRIORITIES, TASK_STATUSES } from '@/domain/tasks/task'
@@ -46,7 +48,21 @@ const instructions = (policy: McpPolicy) => `Personal project tracker and knowle
 - Tasks can hold an ordered checklist of subtasks ({ id, text, done }); edit it with the *_checklist_item tools.
 - Notes are markdown. Link other notes with [[Note Title]]; titles are unique (case-insensitive). Notes can reference projects and tasks by id.
 - Use search to find projects, tasks and notes by words in their title, description or body.
-- Use get_project to see a project's tasks and notes, get_dashboard for overdue / due-soon / in-progress / in-review work.`
+- Use get_project to see a project's tasks and notes, get_dashboard for overdue / due-soon / in-progress / in-review work.
+- Before working on a task, call get_task_brief: it has the acceptance criteria, the project's repo and the spec notes (notes tagged ${SPEC_TAG}), and says what is missing.`
+
+/** Steps for an agent picking up a task; the last one follows the policy on finishing. */
+const howToWork = (reference: string, ready: boolean, policy: McpPolicy): string[] => [
+  ...(ready
+    ? []
+    : ['Readiness lists missing fields. Ask the owner for them, or propose text with update_task and wait for a yes, before writing code.']),
+  'Treat the acceptance criteria as the definition of done; read the spec notes before starting.',
+  'Move the task to in_progress when you start, and tick checklist items as you finish them.',
+  `Put ${reference} in the pull request description so the work links back to this task.`,
+  policy.allowDone
+    ? 'When every acceptance criterion is met, move the task to review if a person should check it, otherwise to done.'
+    : 'When every acceptance criterion is met, move the task to review. The owner checks it and marks it done.',
+]
 
 const id = (entity: string) => z.string().min(1).describe(`${entity} id`)
 const projectColor = z.enum(PROJECT_COLORS)
@@ -155,6 +171,7 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
         name: z.string().max(80),
         description: z.string().max(2000).optional(),
         color: projectColor.optional().describe('Defaults to slate'),
+        repo: z.string().max(200).optional().describe('Code repository as owner/name or an http(s) URL; empty string clears it'),
       }),
       annotations: WRITE,
     },
@@ -165,12 +182,13 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
     'update_project',
     {
       title: 'Update project',
-      description: 'Changes name, description or color. Omitted fields keep their current value.',
+      description: 'Changes name, description, color or repo. Omitted fields keep their current value.',
       inputSchema: z.object({
         projectId: id('Project'),
         name: z.string().max(80).optional(),
         description: z.string().max(2000).optional(),
         color: projectColor.optional(),
+        repo: z.string().max(200).optional().describe('Code repository as owner/name or an http(s) URL; empty string clears it'),
       }),
       annotations: WRITE,
     },
@@ -204,6 +222,24 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
   // Tasks
 
   server.registerTool(
+    'get_task_brief',
+    {
+      title: 'Get task brief',
+      description:
+        'Everything needed to start a task in one read: the task (description, acceptance criteria, checklist), ' +
+        `its project and repo, spec notes (tagged ${SPEC_TAG}, task-linked first) with full bodies, other linked notes, ` +
+        'readiness (missing required fields, optional ones not set), the reference to put in the PR, and how to work on it.',
+      inputSchema: z.object({ taskId: id('Task') }),
+      annotations: READ,
+    },
+    ({ taskId }) =>
+      run(async () => {
+        const brief = await getTaskBrief(ctx, taskId)
+        return { ...brief, howToWork: howToWork(brief.reference, brief.readiness.ready, policy) }
+      }),
+  )
+
+  server.registerTool(
     'create_task',
     {
       title: 'Create task',
@@ -212,6 +248,11 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
         projectId: id('Project'),
         title: z.string().max(200),
         description: z.string().max(5000).optional(),
+        acceptanceCriteria: z
+          .string()
+          .max(5000)
+          .optional()
+          .describe('What "done" means, as markdown (usually a list). Agents check their work against it'),
         status: taskStatus.optional().describe('Defaults to todo'),
         priority: taskPriority.optional().describe('Defaults to medium'),
         dueDate: dueDate.optional(),
@@ -239,6 +280,11 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
         taskId: id('Task'),
         title: z.string().max(200).optional(),
         description: z.string().max(5000).optional(),
+        acceptanceCriteria: z
+          .string()
+          .max(5000)
+          .optional()
+          .describe('What "done" means, as markdown (usually a list). Agents check their work against it'),
         status: taskStatus.optional(),
         priority: taskPriority.optional(),
         dueDate: dueDate.nullable().optional(),

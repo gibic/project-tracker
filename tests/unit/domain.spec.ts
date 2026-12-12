@@ -16,6 +16,7 @@ import {
   updateChecklistItem,
   type ChecklistItem,
 } from '@/domain/tasks/checklist'
+import { briefReadiness, taskReference } from '@/domain/tasks/brief'
 import { computeProgress } from '@/domain/tasks/progress'
 import { nextDueDate, parseRecurrence } from '@/domain/tasks/recurrence'
 import {
@@ -35,6 +36,7 @@ const task = (overrides: Partial<Task> = {}): Task => ({
   projectId: 'p',
   title: 'Task',
   description: '',
+  acceptanceCriteria: '',
   status: 'todo',
   priority: 'medium',
   dueDate: null,
@@ -49,7 +51,13 @@ const task = (overrides: Partial<Task> = {}): Task => ({
 
 describe('projects', () => {
   it('trims and defaults input', () => {
-    expect(validateProjectInput({ name: '  Website  ' })).toEqual({ name: 'Website', description: '', color: 'slate' })
+    expect(validateProjectInput({ name: '  Website  ' })).toEqual({ name: 'Website', description: '', color: 'slate', repo: '' })
+  })
+
+  it('accepts a repo as owner/name or a URL', () => {
+    expect(validateProjectInput({ name: 'x', repo: ' gibic/laci-api ' }).repo).toBe('gibic/laci-api')
+    expect(validateProjectInput({ name: 'x', repo: 'https://gitlab.com/team/app' }).repo).toBe('https://gitlab.com/team/app')
+    expect(() => validateProjectInput({ name: 'x', repo: 'just a name' })).toThrow(/repo/)
   })
 
   it('rejects empty names and unknown colors', () => {
@@ -302,5 +310,21 @@ describe('checklist', () => {
     expect(() => parseChecklistTexts(['x'.repeat(501)])).toThrow(/at most/)
     expect(parseChecklistItemId('0B6F1E2A-1C2D-4E5F-8A9B-0C1D2E3F4A5B')).toBe('0b6f1e2a-1c2d-4e5f-8a9b-0c1d2e3f4a5b')
     expect(() => parseChecklistItemId('1')).toThrow(ValidationError)
+  })
+})
+
+describe('task brief readiness', () => {
+  it('needs a description and acceptance criteria; repo and spec are optional', () => {
+    expect(briefReadiness({ description: ' ', acceptanceCriteria: '' }, '', 0)).toEqual({
+      ready: false,
+      missing: ['description', 'acceptanceCriteria'],
+      notSet: ['repo', 'spec'],
+    })
+    expect(briefReadiness({ description: 'Why', acceptanceCriteria: '- works' }, '', 0)).toEqual({
+      ready: true,
+      missing: [],
+      notSet: ['repo', 'spec'],
+    })
+    expect(taskReference('73')).toBe('tracker-task:73')
   })
 })

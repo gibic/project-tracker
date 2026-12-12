@@ -16,6 +16,7 @@ export interface NewProject {
   name: string
   description: string
   color: ProjectColor
+  repo: string
 }
 
 export interface ProjectRepository {
@@ -30,6 +31,7 @@ export interface NewTask {
   projectId: ID
   title: string
   description: string
+  acceptanceCriteria: string
   status: TaskStatus
   priority: TaskPriority
   dueDate: Date | null

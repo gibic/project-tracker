@@ -10,7 +10,7 @@ import { sortChecklist } from '@/domain/tasks/checklist'
 import { emptyStatusCounts } from '@/domain/tasks/progress'
 import { asUser, fromDbId, isNotFound, toDate, toDbId, withRowLock, type RepositoryScope } from './shared'
 
-const toTaskSummary = (doc: Omit<TaskDoc, 'description' | 'checklist'>): TaskSummary => ({
+const toTaskSummary = (doc: Omit<TaskDoc, 'description' | 'acceptanceCriteria' | 'checklist'>): TaskSummary => ({
   id: fromDbId(doc.id),
   projectId: fromDbId(doc.project),
   title: doc.title,
@@ -27,6 +27,7 @@ const toTaskSummary = (doc: Omit<TaskDoc, 'description' | 'checklist'>): TaskSum
 const toTask = (doc: TaskDoc): Task => ({
   ...toTaskSummary(doc),
   description: doc.description ?? '',
+  acceptanceCriteria: doc.acceptanceCriteria ?? '',
   checklist: sortChecklist(
     (doc.checklist ?? []).map((item, index) => ({
       // Payload always assigns row ids; the fallback only covers malformed rows.
@@ -39,7 +40,7 @@ const toTask = (doc: TaskDoc): Task => ({
 })
 
 // The checklist is a separate table; leaving it out of `select` also skips its join.
-const summarySelect = { description: false, checklist: false } as const
+const summarySelect = { description: false, acceptanceCriteria: false, checklist: false } as const
 
 const isEmptyFilter = (filter: TaskFilter) => filter.ids?.length === 0 || filter.projectIds?.length === 0
 

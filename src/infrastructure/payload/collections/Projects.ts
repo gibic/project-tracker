@@ -21,6 +21,12 @@ export const Projects: CollectionConfig = {
     { name: 'name', type: 'text', required: true, maxLength: 80 },
     { name: 'description', type: 'textarea' },
     {
+      name: 'repo',
+      type: 'text',
+      maxLength: 200,
+      admin: { description: 'Code repository for this project, as owner/name or a URL. Included in task briefs.' },
+    },
+    {
       name: 'color',
       type: 'select',
       required: true,
