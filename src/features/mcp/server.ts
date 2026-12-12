@@ -43,7 +43,10 @@ import { RESTRICTED_MCP_POLICY, type McpPolicy } from './policy'
 
 const instructions = (policy: McpPolicy) => `Personal project tracker and knowledge base.
 - Projects contain tasks. Task status is one of: ${TASK_STATUSES.join(', ')}. Archived projects are read-only until restored.${
-  policy.allowDone ? '' : '\n- When you finish a task, move it to review, not done: the owner checks the work and marks it done.'
+  policy.allowDone
+    ? ''
+    : '\n- When you finish a task, move it to review, not done: the owner checks the work and marks it done.' +
+      ' Done tasks stay done: only the owner reopens them.'
 }
 - Tasks can hold an ordered checklist of subtasks ({ id, text, done }); edit it with the *_checklist_item tools.
 - Notes are markdown. Link other notes with [[Note Title]]; titles are unique (case-insensitive). Notes can reference projects and tasks by id.
@@ -102,12 +105,14 @@ const run = async (execute: () => Promise<unknown>): Promise<CallToolResult> => 
 
 export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_MCP_POLICY): McpServer => {
   const server = new McpServer({ name: 'project-tracker', version: '1.0.0' }, { instructions: instructions(policy) })
-  // Without allowDone the schema itself leaves out done, so agents see the allowed values up front.
+  // Without allowDone the schema itself leaves out done, so agents see the allowed values up front,
+  // and the use cases refuse to move a task out of done, so agents cannot undo the owner's approval.
   const taskStatus = policy.allowDone
     ? z.enum(TASK_STATUSES)
     : z
         .enum(TASK_STATUSES.filter((status) => status !== 'done'))
-        .describe('Agents cannot set done; move finished work to review for the owner to approve')
+        .describe('Agents cannot set done or reopen a done task; move finished work to review for the owner to approve')
+  const statusChange = { canReopen: policy.allowDone }
 
   // Dashboard
 
@@ -298,7 +303,7 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
       }),
       annotations: WRITE,
     },
-    ({ taskId, ...patch }) => run(() => updateTask(ctx, taskId, patch)),
+    ({ taskId, ...patch }) => run(() => updateTask(ctx, taskId, patch, statusChange)),
   )
 
   server.registerTool(
@@ -316,7 +321,7 @@ export const createMcpServer = (ctx: AppContext, policy: McpPolicy = RESTRICTED_
       }),
       annotations: WRITE,
     },
-    (input) => run(() => moveTask(ctx, input)),
+    (input) => run(() => moveTask(ctx, input, statusChange)),
   )
 
   if (policy.allowDelete) {
