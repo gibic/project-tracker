@@ -151,6 +151,17 @@ const toWhere = (filter: TaskFilter): Where => {
 export const createPayloadTaskRepository = (scope: RepositoryScope): TaskRepository => {
   const { payload } = scope
 
+  const newDoc = (data: NewTask) =>
+    ({ ...toData(data), project: toDbId(data.projectId), owner: scope.user.id }) as Omit<
+      TaskDoc,
+      'id' | 'createdAt' | 'updatedAt'
+    >
+
+  /** One user's blocker link writes take turns (see `updateBlockedBy`); runs before the row lock. */
+  const blockerTurn = async (db: TransactionDb) => {
+    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('task-blockers'), ${scope.user.id})`)
+  }
+
   return {
     async list(filter = {}) {
       if (isEmptyFilter(filter)) return []
@@ -251,15 +262,7 @@ export const createPayloadTaskRepository = (scope: RepositoryScope): TaskReposit
     },
 
     async create(data) {
-      const doc = await payload.create({
-        collection: 'tasks',
-        data: { ...toData(data), project: toDbId(data.projectId), owner: scope.user.id } as Omit<
-          TaskDoc,
-          'id' | 'createdAt' | 'updatedAt'
-        >,
-        ...asUser(scope),
-      })
-      return toTask(doc)
+      return toTask(await payload.create({ collection: 'tasks', data: newDoc(data), ...asUser(scope) }))
     },
 
     // Locked: Payload rewrites the whole row, which would undo a concurrent change (see `withRowLock`).
@@ -322,22 +325,31 @@ export const createPayloadTaskRepository = (scope: RepositoryScope): TaskReposit
           })
           return toTask(doc)
         },
-        async (db) => {
-          await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('task-blockers'), ${scope.user.id})`)
-        },
+        blockerTurn,
       ),
 
-    // Raw SQL because Payload's update-by-where reads then writes, which two requests can both pass.
-    // Raw SQL skips access control, so it filters on `owner_id` itself (like `countByStatus`).
-    async claimRecurrence(id) {
-      const db = (payload.db as unknown as PostgresAdapter).drizzle
-      const { rows } = await db.execute(sql`
-        UPDATE tasks SET recurrence = NULL, updated_at = now()
-        WHERE id = ${toDbId(id)} AND owner_id = ${scope.user.id} AND recurrence IS NOT NULL
-        RETURNING id
-      `)
-      return rows.length > 0
-    },
+    // One transaction, so the next task and the cleared recurrence are saved together or not at all.
+    // The read happens under the lock, so of two parallel completions only the first finds a recurrence.
+    // The next task copies `blockedBy`, so it writes blocker links: take the blocker turn first, like
+    // `updateBlockedBy`, or it could deadlock with one.
+    createNextOccurrence: (id, next) =>
+      withRowLock(
+        scope,
+        'tasks',
+        id,
+        async (inTransaction) => {
+          const { recurrence } = await payload.findByID({
+            collection: 'tasks',
+            id: toDbId(id),
+            select: { recurrence: true },
+            ...inTransaction(),
+          })
+          if (!recurrence) return
+          await payload.update({ collection: 'tasks', id: toDbId(id), data: { recurrence: null }, ...inTransaction() })
+          await payload.create({ collection: 'tasks', data: newDoc(next), ...inTransaction() })
+        },
+        blockerTurn,
+      ),
 
     async delete(id) {
       await payload.delete({ collection: 'tasks', id: toDbId(id), ...asUser(scope) })

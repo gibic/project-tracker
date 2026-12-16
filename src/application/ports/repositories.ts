@@ -106,10 +106,11 @@ export interface TaskRepository {
     change: (current: ID[], linksOf: (taskIds: ID[]) => Promise<BlockerLink[]>) => Promise<ID[]>,
   ): Promise<Task>
   /**
-   * Atomically clears the task's recurrence. True only for the one caller that cleared it,
-   * so concurrent completions create a single next occurrence.
+   * Moves the recurrence of task `id` to a new task `next`: creates `next` and clears the task's
+   * recurrence, both or neither, so a failure never ends the series. Does nothing when the task
+   * no longer has a recurrence, so concurrent completions create a single next occurrence.
    */
-  claimRecurrence(id: ID): Promise<boolean>
+  createNextOccurrence(id: ID, next: NewTask): Promise<void>
   delete(id: ID): Promise<void>
 }
 

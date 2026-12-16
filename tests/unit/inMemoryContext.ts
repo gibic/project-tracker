@@ -182,11 +182,13 @@ export const createInMemoryContext = (now = new Date('2026-10-21T09:00:00.000Z')
       blockerTurn = turn.catch(() => undefined)
       return turn
     },
-    async claimRecurrence(id) {
+    // No await between read and writes, so it is atomic like the transaction in the Payload adapter.
+    async createNextOccurrence(id, next) {
       const task = tasks.get(id)
-      if (!task?.recurrence) return false
+      if (!task?.recurrence) return
+      const created: Task = { ...next, id: nextId(), createdAt: stamp(), updatedAt: stamp() }
+      tasks.set(created.id, created)
       tasks.set(id, { ...task, recurrence: null, updatedAt: stamp() })
-      return true
     },
     async delete(id) {
       tasks.delete(id)

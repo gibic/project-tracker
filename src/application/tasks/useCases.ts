@@ -67,32 +67,25 @@ const requireEditableTask = async (ctx: AppContext, id: ID): Promise<Task> => {
  */
 const recurIfCompleted = async (ctx: AppContext, previous: TaskStatus, task: Task): Promise<Task> => {
   if (previous === 'done' || task.status !== 'done' || !task.recurrence) return task
-  // Another request completing the same task got here first and creates the occurrence.
-  if (!(await ctx.tasks.claimRecurrence(task.id))) return requireTask(ctx, task.id)
 
-  try {
-    const max = await ctx.tasks.maxPosition(task.projectId, 'todo')
-    await ctx.tasks.create({
-      projectId: task.projectId,
-      title: task.title,
-      description: task.description,
-      acceptanceCriteria: task.acceptanceCriteria,
-      priority: task.priority,
-      recurrence: task.recurrence,
-      checklist: resetChecklist(task.checklist, newIds(task.checklist.length)),
-      pullRequests: [],
-      // The next occurrence waits on the same tasks; a blocker that is done no longer blocks.
-      blockedBy: task.blockedBy,
-      dueDate: nextDueDate(task.recurrence, task.dueDate, ctx.clock.now(), ctx.clock.timeZone),
-      status: 'todo',
-      completedAt: null,
-      position: positionBetween(max, null),
-    })
-  } catch (error) {
-    // Give the recurrence back so the series is not lost.
-    await ctx.tasks.update(task.id, { recurrence: task.recurrence })
-    throw error
-  }
+  const max = await ctx.tasks.maxPosition(task.projectId, 'todo')
+  // Does nothing when another request completing the same task got there first.
+  await ctx.tasks.createNextOccurrence(task.id, {
+    projectId: task.projectId,
+    title: task.title,
+    description: task.description,
+    acceptanceCriteria: task.acceptanceCriteria,
+    priority: task.priority,
+    recurrence: task.recurrence,
+    checklist: resetChecklist(task.checklist, newIds(task.checklist.length)),
+    pullRequests: [],
+    // The next occurrence waits on the same tasks; a blocker that is done no longer blocks.
+    blockedBy: task.blockedBy,
+    dueDate: nextDueDate(task.recurrence, task.dueDate, ctx.clock.now(), ctx.clock.timeZone),
+    status: 'todo',
+    completedAt: null,
+    position: positionBetween(max, null),
+  })
   return requireTask(ctx, task.id)
 }
 

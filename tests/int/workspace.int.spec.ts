@@ -3,6 +3,7 @@ import { getPayload, type Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { AppContext } from '@/application/context'
+import type { NewTask } from '@/application/ports/repositories'
 import type { User } from '@/payload-types'
 
 import { createNote, getNote, listNotes, updateNote } from '@/application/notes/useCases'
@@ -97,8 +98,6 @@ describe('Payload repositories', () => {
   it('creates one next occurrence when a repeating task is completed twice at once', async () => {
     const project = await createProject(alice, { name: 'Routines' })
     const task = await createTask(alice, { projectId: project.id, title: 'Daily', recurrence: 'daily' })
-    // Bob cannot claim Alice's recurrence through the raw SQL path.
-    expect(await bob.tasks.claimRecurrence(task.id)).toBe(false)
 
     await Promise.all([
       moveTask(alice, { taskId: task.id, status: 'done' }),
@@ -107,6 +106,40 @@ describe('Payload repositories', () => {
     const { tasks } = await getProjectBoard(alice, project.id)
     expect(tasks.filter((t) => t.status === 'todo').map((t) => t.recurrence)).toEqual(['daily'])
     expect(tasks.find((t) => t.id === task.id)?.recurrence).toBeNull()
+  })
+
+  it('creates the next occurrence and clears the recurrence together or not at all', async () => {
+    const project = await createProject(alice, { name: 'Series' })
+    const task = await createTask(alice, { projectId: project.id, title: 'Weekly', recurrence: 'weekly' })
+    const blocker = await createTask(alice, { projectId: (await createProject(alice, { name: 'Elsewhere' })).id, title: 'First' })
+    const next: NewTask = {
+      projectId: project.id,
+      title: 'Weekly',
+      description: '',
+      acceptanceCriteria: '',
+      status: 'todo',
+      priority: 'medium',
+      dueDate: null,
+      recurrence: 'weekly',
+      checklist: [],
+      pullRequests: [],
+      blockedBy: [blocker.id], // writes a blocker link inside the transaction
+      position: 0,
+      completedAt: null,
+    }
+    const series = async () => (await alice.tasks.listSummaries({ projectId: project.id })).map((t) => t.recurrence)
+
+    // Bob can neither lock nor change Alice's task.
+    await expect(bob.tasks.createNextOccurrence(task.id, next)).rejects.toThrow(NotFoundError)
+    // Payload refuses the next task (no such project), so the cleared recurrence rolls back with it.
+    await expect(alice.tasks.createNextOccurrence(task.id, { ...next, projectId: '999999999' })).rejects.toThrow()
+    expect(await series()).toEqual(['weekly'])
+
+    await alice.tasks.createNextOccurrence(task.id, next)
+    await alice.tasks.createNextOccurrence(task.id, next) // already moved: does nothing
+    expect((await series()).sort()).toEqual([null, 'weekly'])
+    const created = (await alice.tasks.listSummaries({ projectId: project.id })).find((t) => t.id !== task.id)!
+    expect((await alice.tasks.findById(created.id))?.blockedBy).toEqual([blocker.id])
   })
 
   it('orders tasks and records completion', async () => {
