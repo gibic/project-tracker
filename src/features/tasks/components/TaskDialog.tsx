@@ -72,7 +72,7 @@ function TaskForm({
 
   return (
     <form onSubmit={onFormSubmit(submit)} className="flex flex-col gap-4">
-      <fieldset disabled={readOnly} className="flex flex-col gap-4">
+      <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="task-title">Title</Label>
           <Input id="task-title" name="title" defaultValue={task.title} required maxLength={200} />
