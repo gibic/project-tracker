@@ -64,10 +64,11 @@ export const createPayloadProjectRepository = (scope: RepositoryScope): ProjectR
       return toProject(doc)
     },
 
-    async update(id, patch) {
-      const doc = await payload.update({ collection: 'projects', id: toDbId(id), data: patch, ...asUser(scope) })
-      return toProject(doc)
-    },
+    // Locked: Payload rewrites the whole row, so an archive and a rename at once would undo one (see `withRowLock`).
+    update: (id, patch) =>
+      withRowLock(scope, 'projects', id, async (inTransaction) =>
+        toProject(await payload.update({ collection: 'projects', id: toDbId(id), data: patch, ...inTransaction() })),
+      ),
 
     // One transaction, so a failure leaves the project and its tasks as they were. Locking the
     // project row first makes a concurrent task insert into it wait, then fail its foreign key,

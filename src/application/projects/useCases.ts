@@ -6,7 +6,7 @@ import type { Task } from '@/domain/tasks/task'
 
 import { validateProjectInput } from '@/domain/projects/project'
 import { NotFoundError } from '@/domain/shared/errors'
-import { definedFields } from '@/domain/shared/validation'
+import { definedFields, givenFields } from '@/domain/shared/validation'
 import { progressFromCounts, type Progress } from '@/domain/tasks/progress'
 import { compareByPosition } from '@/domain/tasks/task'
 import { loadDependencies, type TaskDependencies } from '../tasks/dependencies'
@@ -44,7 +44,8 @@ export const updateProject = async (
   input: Partial<Record<keyof ProjectInput, unknown>>,
 ): Promise<Project> => {
   const project = await requireProject(ctx, id)
-  return ctx.projects.update(id, validateProjectInput({ ...project, ...definedFields(input) }))
+  const given = definedFields(input)
+  return ctx.projects.update(id, givenFields(validateProjectInput({ ...project, ...given }), given))
 }
 
 export const setProjectArchived = async (ctx: AppContext, id: ID, archived: boolean): Promise<Project> => {

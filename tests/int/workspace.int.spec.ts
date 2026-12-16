@@ -6,7 +6,14 @@ import type { AppContext } from '@/application/context'
 import type { User } from '@/payload-types'
 
 import { createNote, getNote, listNotes, updateNote } from '@/application/notes/useCases'
-import { createProject, deleteProject, getProjectBoard, listProjects } from '@/application/projects/useCases'
+import {
+  createProject,
+  deleteProject,
+  getProjectBoard,
+  listProjects,
+  setProjectArchived,
+  updateProject,
+} from '@/application/projects/useCases'
 import {
   addChecklistItem,
   createTask,
@@ -237,6 +244,25 @@ describe('Payload repositories', () => {
     // Bob can neither lock nor change Alice's rows.
     await expect(bob.tasks.updateChecklist(task.id, () => [])).rejects.toThrow(NotFoundError)
     await expect(bob.notes.update(note.id, { tags: [] })).rejects.toThrow(NotFoundError)
+  })
+
+  it('keeps every change made to one project in parallel', async () => {
+    const project = await createProject(alice, { name: 'Racing', color: 'slate' })
+
+    await Promise.all([
+      updateProject(alice, project.id, { name: 'Racing v2' }),
+      updateProject(alice, project.id, { color: 'red' }),
+      updateProject(alice, project.id, { description: 'Both stay' }),
+      setProjectArchived(alice, project.id, true),
+    ])
+
+    expect(await alice.projects.findById(project.id)).toMatchObject({
+      name: 'Racing v2',
+      color: 'red',
+      description: 'Both stay',
+      status: 'archived',
+    })
+    await expect(bob.projects.update(project.id, { name: 'Taken' })).rejects.toThrow(NotFoundError)
   })
 
   // Both calls pass the use case's title check before either saves; the unique index stops the second.

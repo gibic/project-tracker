@@ -20,16 +20,22 @@ export function ProjectForm({ project, onDone }: { project?: Project; onDone?: (
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [color, setColor] = useState<ProjectColor>(project?.color ?? 'sky')
+  // The project as the form showed it when it opened.
+  const [opened] = useState(project)
 
   const submit = (formData: FormData) => {
-    const input = {
+    const values = {
       name: formData.get('name'),
       description: formData.get('description'),
       repo: formData.get('repo'),
       color,
     }
+    // An edit sends only changed fields: the others would write stale values over changes saved meanwhile.
+    const input = opened
+      ? Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== opened[key as keyof typeof values]))
+      : values
     startTransition(async () => {
-      const result = await callAction(project ? updateProjectAction(project.id, input) : createProjectAction(input))
+      const result = await callAction(opened ? updateProjectAction(opened.id, input) : createProjectAction(input))
       if (!result.ok) return setError(result.error)
       setError(null)
       onDone?.()
