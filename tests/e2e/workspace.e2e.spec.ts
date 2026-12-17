@@ -150,6 +150,65 @@ test.describe('Workspace', () => {
     await expect(page.getByRole('region', { name: 'To do' }).getByText('Edited while offline')).toBeVisible()
   })
 
+  test('asks before a task dialog discards unsaved edits', async () => {
+    const { card } = await openOwnBoard('Unsaved edits')
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    const title = dialog.getByLabel('Title')
+    /** Answers the confirm() that `act` opens and returns its message. `act` resolves only once it is answered. */
+    const answerConfirm = async (accept: boolean, act: () => Promise<void>) => {
+      const [message] = await Promise.all([
+        page.waitForEvent('dialog').then(async (prompt) => {
+          const text = prompt.message()
+          await (accept ? prompt.accept() : prompt.dismiss())
+          return text
+        }),
+        act(),
+      ])
+      return message
+    }
+
+    // Nothing edited: closes without asking.
+    await card.click()
+    await expect(title).toHaveValue('Stays put')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    await card.click()
+    await title.fill('Typed, not saved')
+
+    // Esc, ×, a backdrop click and Duplicate each ask; declining keeps the edit in the open dialog.
+    expect(await answerConfirm(false, () => page.keyboard.press('Escape'))).toContain('unsaved changes')
+    await expect(title).toHaveValue('Typed, not saved')
+    // The browser may close it without a cancelable `cancel` (a repeated Esc, per the HTML spec's
+    // close watchers). Declining must bring it back with the edit.
+    await answerConfirm(false, () =>
+      page.locator('dialog[open]').evaluate((element) => (element as HTMLDialogElement).close()),
+    )
+    await expect(dialog).toBeVisible()
+    await expect(title).toHaveValue('Typed, not saved')
+    await answerConfirm(false, () => dialog.getByRole('button', { name: 'Close' }).click())
+    await answerConfirm(false, () => page.mouse.click(5, 5))
+    await answerConfirm(false, () => dialog.getByRole('button', { name: 'Duplicate' }).click())
+    await expect(dialog).toBeVisible()
+    await expect(title).toHaveValue('Typed, not saved')
+    await expect(page.getByRole('region', { name: 'To do' }).getByRole('button', { name: /Stays put/ })).toHaveCount(1)
+
+    // Typed back to what it was: nothing to lose.
+    await title.fill('Stays put')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    // Accepting discards the edit.
+    await card.click()
+    await title.fill('Thrown away')
+    await answerConfirm(true, () => page.keyboard.press('Escape'))
+    await expect(dialog).toBeHidden()
+    await card.click()
+    await expect(title).toHaveValue('Stays put')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(dialog).toBeHidden()
+  })
+
   test('searches and creates tasks from the command palette', async () => {
     const palette = page.getByRole('dialog', { name: 'Command palette' })
 

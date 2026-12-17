@@ -29,3 +29,14 @@ export const changedTaskFields = (
       return next === null || next === value ? [] : [[key, next]]
     }),
   )
+
+/**
+ * Whether closing the form would lose something the user typed: a field they edited that still
+ * differs from what the form showed when it opened. Fields they did not touch are ignored, so a
+ * value that changed on the server meanwhile (and shows in an untouched input) is not their edit.
+ */
+export const hasUnsavedTaskEdits = (
+  opened: TaskFormValues,
+  formData: FormData,
+  edited: ReadonlySet<string>,
+): boolean => Object.keys(changedTaskFields(opened, formData)).some((key) => edited.has(key))

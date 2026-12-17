@@ -2,7 +2,7 @@
 
 import { CopyPlusIcon, NotebookPenIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 
 import type { NoteSummary } from '@/domain/notes/note'
 import type { ID } from '@/domain/shared/types'
@@ -21,7 +21,7 @@ import { toDateInputValue } from '../../shared/format'
 import { SectionHeading } from '../../shared/headings'
 import { useBoardStore } from '../BoardStoreProvider'
 import { PRIORITY_LABELS, TASK_STATUS_LABELS } from '../labels'
-import { changedTaskFields, taskFormValues } from '../taskForm'
+import { changedTaskFields, hasUnsavedTaskEdits, taskFormValues } from '../taskForm'
 import { useTaskMutations } from '../useTaskMutations'
 import { TaskChecklist } from './TaskChecklist'
 import { TaskDependencyLinks } from './TaskDependencyLinks'
@@ -36,13 +36,20 @@ export function TaskDialog({
 }) {
   const task = useBoardStore((s) => s.tasks.find((t) => t.id === s.editingTaskId) ?? null)
   const closeTask = useBoardStore((s) => s.closeTask)
+  const form = useRef<TaskFormHandle>(null)
+
+  /** Esc, a backdrop click or ×. Saving and deleting close the dialog directly. */
+  const requestClose = () => {
+    if (form.current?.confirmDiscard() ?? true) closeTask()
+  }
 
   return (
-    <Dialog open={task !== null} onClose={closeTask} title={readOnly ? 'Task' : 'Edit task'}>
+    <Dialog open={task !== null} onClose={requestClose} title={readOnly ? 'Task' : 'Edit task'}>
       {/* `key` resets the uncontrolled form, and its snapshot, when another task opens. */}
       {task && (
         <TaskForm
           key={task.id}
+          ref={form}
           task={task}
           readOnly={readOnly}
           notes={notesByTask[task.id] ?? []}
@@ -52,26 +59,55 @@ export function TaskDialog({
   )
 }
 
+interface TaskFormHandle {
+  /** True when there is nothing to lose, or the user agreed to discard their unsaved edits. */
+  confirmDiscard: (message?: string) => boolean
+}
+
+const DISCARD_EDITS = 'Discard your unsaved changes to this task?'
+
 function TaskForm({
   task,
   readOnly,
   notes,
+  ref,
 }: {
   task: Task
   readOnly: boolean
   notes: NoteSummary[]
+  ref: Ref<TaskFormHandle>
 }) {
   const projectId = useBoardStore((s) => s.projectId)
   const closeTask = useBoardStore((s) => s.closeTask)
   const { update, duplicate, remove, pending } = useTaskMutations()
   // What the form showed when it opened; a save sends only what differs from it.
   const [opened] = useState(() => taskFormValues(task))
+  const formRef = useRef<HTMLFormElement>(null)
+  // Names of the fields the user typed in or changed, to tell their edits from server updates.
+  const edited = useRef(new Set<string>())
+
+  const confirmDiscard = (message = DISCARD_EDITS) => {
+    const formElement = formRef.current
+    if (!formElement || !hasUnsavedTaskEdits(opened, new FormData(formElement), edited.current)) {
+      return true
+    }
+    return confirm(message)
+  }
+  useImperativeHandle(ref, () => ({ confirmDiscard }))
 
   const submit = (formData: FormData) =>
     update(task.id, changedTaskFields(opened, formData), closeTask)
 
   return (
-    <form onSubmit={onFormSubmit(submit)} className="flex flex-col gap-4">
+    <form
+      ref={formRef}
+      onSubmit={onFormSubmit(submit)}
+      onChange={(event) => {
+        const { name } = event.target as Partial<HTMLInputElement>
+        if (name) edited.current.add(name)
+      }}
+      className="flex flex-col gap-4"
+    >
       <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="task-title">Title</Label>
@@ -202,7 +238,12 @@ function TaskForm({
               type="button"
               variant="outline"
               disabled={pending}
-              onClick={() => duplicate(task.id)}
+              onClick={() => {
+                // The copy is made from the saved task and replaces this form.
+                if (confirmDiscard(`${DISCARD_EDITS} The copy is made from the saved task.`)) {
+                  duplicate(task.id)
+                }
+              }}
             >
               <CopyPlusIcon />
               Duplicate
