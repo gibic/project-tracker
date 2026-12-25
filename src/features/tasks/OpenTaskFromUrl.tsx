@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { useBoardStoreApi } from './BoardStoreProvider'
 
 /**
- * Opens the task named by `?task=<id>` (links from the command palette), then drops the
+ * Opens the task named by `?task=<id>` (links made with `taskHref`), then drops the
  * parameter so closing the dialog does not reopen it and the same link works again later.
  */
 export function OpenTaskFromUrl() {

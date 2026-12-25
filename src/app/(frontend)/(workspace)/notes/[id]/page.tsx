@@ -11,6 +11,7 @@ import { formatRelative } from '@/features/shared/format'
 import { MetaLabel } from '@/features/shared/headings'
 import { PageHeader } from '@/features/shared/PageHeader'
 import { loadOrNotFound } from '@/features/shared/server'
+import { taskHref } from '@/features/tasks/taskHref'
 
 type Props = { params: Promise<{ id: string }> }
 
@@ -83,7 +84,7 @@ export default async function NotePage({ params }: Props) {
           {tasks.length > 0 && (
             <Section title="Tasks">
               {tasks.map((task) => (
-                <Link key={task.id} href={`/projects/${task.projectId}`} className="flex items-center gap-2 text-sm hover:underline">
+                <Link key={task.id} href={taskHref(task.projectId, task.id, task.status)} className="flex items-center gap-2 text-sm hover:underline">
                   {task.status === 'done' ? (
                     <CheckCircle2Icon className="size-4 text-muted-foreground" />
                   ) : (

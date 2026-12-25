@@ -13,6 +13,7 @@ import { SectionHeading } from '@/features/shared/headings'
 import { PageHeader } from '@/features/shared/PageHeader'
 import { getAppContext } from '@/features/shared/server'
 import { PriorityBadge } from '@/features/tasks/components/PriorityBadge'
+import { taskHref } from '@/features/tasks/taskHref'
 import { cn } from '@/utilities/ui'
 
 export const metadata: Metadata = { title: 'Dashboard' }
@@ -63,7 +64,7 @@ function TaskRows({ tasks, tone }: { tasks: DashboardTask[]; tone?: 'danger' }) 
     <ul className="flex flex-col divide-y">
       {tasks.map((task) => (
         <li key={task.id}>
-          <Link href={`/projects/${task.projectId}`} className="flex items-baseline justify-between gap-3 py-2 hover:underline">
+          <Link href={taskHref(task.projectId, task.id, task.status)} className="flex items-baseline justify-between gap-3 py-2 hover:underline">
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium">{task.title}</span>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">

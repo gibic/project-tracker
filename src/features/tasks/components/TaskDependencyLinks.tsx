@@ -7,7 +7,7 @@ import { useState, useTransition, type KeyboardEvent } from 'react'
 
 import type { BlockerInput, LinkedTask } from '@/application/tasks/dependencies'
 import type { ID } from '@/domain/shared/types'
-import type { Task, TaskStatus } from '@/domain/tasks/task'
+import type { Task } from '@/domain/tasks/task'
 
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -19,6 +19,7 @@ import { usePaletteSearch } from '../../search/usePaletteSearch'
 import { addTaskBlockerAction, removeTaskBlockerAction } from '../actions'
 import { useTaskDependencies } from '../DependenciesProvider'
 import { TASK_STATUS_LABELS } from '../labels'
+import { taskHref } from '../taskHref'
 
 type Side = 'blockedBy' | 'blocks'
 
@@ -34,10 +35,6 @@ const SIDE: Record<Side, { heading: string; empty: string; add: string }> = {
     add: 'Add a task that waits on this one…',
   },
 }
-
-/** Done tasks may be older than the board's done limit, so their links load every done task. */
-const taskHref = (projectId: ID, taskId: ID, status: TaskStatus) =>
-  `/projects/${projectId}?task=${taskId}${status === 'done' ? '&done=all' : ''}`
 
 /** The link between this task and `other`, from the side it is listed on. */
 const linkInput = (side: Side, taskId: ID, other: ID): BlockerInput =>

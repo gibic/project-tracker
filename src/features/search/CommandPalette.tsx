@@ -42,6 +42,7 @@ import { projectDotClass } from '../projects/colors'
 import { confirmLeave } from '../shared/unsavedChanges'
 import { useUIStore } from '../shell/uiStore'
 import { createTaskAction } from '../tasks/actions'
+import { taskHref } from '../tasks/taskHref'
 import { usePaletteSearch } from './usePaletteSearch'
 
 export type PaletteProject = Pick<Project, 'id' | 'name' | 'color'>
@@ -75,10 +76,6 @@ const STATUS_ICON: Record<TaskStatus, LucideIcon> = {
   review: CircleDashedIcon,
   done: CircleCheckIcon,
 }
-
-/** Done tasks may be older than the board's done limit, so their links load every done task. */
-const taskHref = (projectId: string, taskId: string, status?: TaskStatus) =>
-  `/projects/${projectId}?task=${taskId}${status === 'done' ? '&done=all' : ''}`
 
 /** Opens with ⌘K / Ctrl+K anywhere in the workspace, or from the sidebar search button. */
 export function CommandPalette({ projects }: { projects: Promise<PaletteProject[]> }) {

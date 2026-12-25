@@ -423,6 +423,52 @@ test.describe('Workspace', () => {
     await dialog.getByRole('button', { name: 'Close' }).click()
   })
 
+  test('opens the task itself from the dashboard and from a note', async () => {
+    const { payload, project } = await openOwnBoard('Task links')
+    const owner = (await payload.find({ collection: 'users', where: { email: { equals: testUser.email } } })).docs[0]
+    const day = 24 * 60 * 60 * 1000
+    const createTask = (title: string, data: { status: 'todo' | 'in_progress' | 'review' | 'done'; dueDate?: string; completedAt?: string }) =>
+      payload.create({
+        collection: 'tasks',
+        data: { title, project: project.id, priority: 'medium', position: 2048, owner: owner.id, ...data },
+        user: owner,
+      })
+    const iso = (offset: number) => new Date(Date.now() + offset).toISOString()
+    const open = await createTask('Link overdue', { status: 'todo', dueDate: iso(-3 * day) })
+    await createTask('Link due soon', { status: 'todo', dueDate: iso(3 * day) })
+    await createTask('Link in progress', { status: 'in_progress' })
+    await createTask('Link in review', { status: 'review' })
+    const oldDone = await createTask('Link old done', { status: 'done', completedAt: iso(-90 * day) })
+    // Enough newer done tasks to push the old one past the board's limit (BOARD_DONE_LIMIT).
+    for (let i = 0; i < 50; i++) await createTask(`Newer done ${i}`, { status: 'done', completedAt: iso(-day) })
+    const note = await payload.create({
+      collection: 'notes',
+      data: { title: `Task links ${Date.now()}`, tasks: [open.id, oldDone.id], owner: owner.id },
+      user: owner,
+    })
+
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    /** Follows the link on `from` and expects that task's dialog on its board. */
+    const expectOpens = async (from: string, title: string) => {
+      await page.goto(`${baseURL}${from}`)
+      await page.getByRole('main').getByRole('link', { name: title }).click()
+      await expect(dialog.getByLabel('Title')).toHaveValue(title)
+      expect(new URL(page.url()).pathname).toBe(`/projects/${project.id}`)
+    }
+    for (const title of ['Link overdue', 'Link due soon', 'Link in progress', 'Link in review']) {
+      await expectOpens('/', title)
+    }
+    await expectOpens(`/notes/${note.id}`, 'Link overdue')
+
+    // The plain board leaves the old done task out; its link loads it.
+    await page.goto(`${baseURL}/projects/${project.id}`)
+    await expect(page.getByRole('region', { name: 'Done' }).getByText('Newer done 0', { exact: true })).toBeVisible()
+    await expect(page.getByText('Link old done')).toHaveCount(0)
+    await expectOpens(`/notes/${note.id}`, 'Link old done')
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(dialog).toBeHidden()
+  })
+
   test('writes notes linked with [[wiki links]]', async () => {
     await page.goto(`${baseURL}/notes/new`)
     await page.getByLabel('Title').fill(noteTitle)
