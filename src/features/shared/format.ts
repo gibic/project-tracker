@@ -14,6 +14,17 @@ const dueDateWithYearFormat = new Intl.DateTimeFormat('en', {
 export const formatDueDate = (date: Date, now = new Date()): string =>
   (date.getUTCFullYear() === now.getUTCFullYear() ? dueDateFormat : dueDateWithYearFormat).format(date)
 
+const dueDayFormat = new Intl.DateTimeFormat('en', { day: 'numeric', timeZone: 'UTC' })
+const dueWeekdayFormat = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' })
+const dueMonthFormat = new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' })
+
+/** A due date's parts for a date block, e.g. "27", "Sun" and "Dec". */
+export const formatDueDay = (date: Date): { day: string; weekday: string; month: string } => ({
+  day: dueDayFormat.format(date),
+  weekday: dueWeekdayFormat.format(date),
+  month: dueMonthFormat.format(date),
+})
+
 /** Value for <input type="date">. */
 export const toDateInputValue = (date: Date | null): string => (date ? date.toISOString().slice(0, 10) : '')
 

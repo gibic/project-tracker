@@ -9,7 +9,7 @@ import { checklistProgress } from '@/domain/tasks/checklist'
 import { TASK_STATUSES } from '@/domain/tasks/task'
 import { cn } from '@/utilities/ui'
 import { ProgressBar } from '../../projects/ProgressBar'
-import { SectionHeading } from '../../shared/headings'
+import { MetaLabel } from '../../shared/headings'
 import { useBoardStore } from '../BoardStoreProvider'
 import { visibleColumn } from '../boardStore'
 import { TASK_STATUS_LABELS } from '../labels'
@@ -91,13 +91,18 @@ function Column({
       onDragOver={onDragOver}
       onDrop={onDrop}
       className={cn(
-        'flex min-h-24 flex-col md:min-h-48 gap-2 rounded-lg border bg-card/60 p-3 transition-colors',
-        isTarget && 'border-foreground/30 bg-accent/60',
+        'flex min-h-24 flex-col gap-2 border-t-2 border-foreground pt-3 pb-2 transition-colors md:min-h-48',
+        isTarget && 'bg-accent/60',
       )}
     >
-      <header className="flex items-center justify-between px-1 pb-1">
-        <SectionHeading>{TASK_STATUS_LABELS[status]}</SectionHeading>
-        <span className="text-xs tabular-nums text-muted-foreground">{column.length}</span>
+      <header className="flex flex-col gap-1 px-1 pb-2">
+        <span className="font-display text-5xl leading-[0.9] font-extrabold tracking-[-0.05em] tabular-nums">
+          {column.length}
+        </span>
+        <MetaLabel className="flex items-center gap-1.5">
+          <StatusMark status={status} />
+          {TASK_STATUS_LABELS[status]}
+        </MetaLabel>
       </header>
 
       {column.map((task) => {
@@ -139,6 +144,19 @@ function Column({
   )
 }
 
+/** Small key square: striped for in progress, highlighter for review, none for the others. */
+function StatusMark({ status }: { status: TaskStatus }) {
+  if (status === 'in_progress')
+    return (
+      <span
+        aria-hidden
+        className="size-2.5 bg-[repeating-linear-gradient(135deg,var(--foreground)_0_2px,transparent_2px_4px)] ring-1 ring-inset ring-foreground"
+      />
+    )
+  if (status === 'review') return <span aria-hidden className="size-2.5 bg-highlight ring-1 ring-inset ring-foreground" />
+  return null
+}
+
 const DropIndicator = () => <div className="mb-2 h-0.5 rounded-full bg-primary" />
 
 function TaskCard({
@@ -175,7 +193,7 @@ function TaskCard({
         onHover(event.clientY > rect.top + rect.height / 2)
       }}
       className={cn(
-        'flex w-full flex-col gap-2 rounded-md border bg-background p-3 text-left shadow-xs transition hover:border-foreground/30',
+        'flex w-full flex-col gap-2 rounded-sm border bg-card p-3 text-left transition hover:border-foreground/40',
         !readOnly && 'cursor-grab active:cursor-grabbing',
         task.status === 'done' && 'opacity-70',
       )}

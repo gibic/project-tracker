@@ -78,7 +78,7 @@ export function ProjectForm({ project, onDone }: { project?: Project; onDone?: (
               aria-pressed={color === value}
               onClick={() => setColor(value)}
               className={cn(
-                'size-6 rounded-full ring-offset-2 ring-offset-background transition',
+                'size-6 ring-offset-2 ring-offset-background transition',
                 projectDotClass[value],
                 color === value && 'ring-2 ring-foreground',
               )}

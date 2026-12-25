@@ -59,9 +59,10 @@ const linkClass = (state: 'active' | 'ancestor' | 'none') =>
 function ProjectLinks({ projects, pathname }: { projects: Promise<SidebarProject[]>; pathname: string }) {
   const list = use(projects)
   if (list.length === 0) return <p className="px-2 py-1 text-sm text-muted-foreground">None yet.</p>
-  return list.map((project) => (
+  return list.map((project, index) => (
     <Link key={project.id} href={`/projects/${project.id}`} className={linkClass(pathname === `/projects/${project.id}` ? 'active' : 'none')}>
-      <span className={cn('size-2 shrink-0 rounded-full', projectDotClass[project.color])} />
+      <span className="w-5 shrink-0 font-mono text-[11px] tabular-nums opacity-70">{String(index + 1).padStart(2, '0')}</span>
+      <span aria-hidden className={cn('size-2.5 shrink-0', projectDotClass[project.color])} />
       <span className="truncate">{project.name}</span>
     </Link>
   ))
@@ -115,7 +116,7 @@ export function Sidebar({ projects, userLabel }: { projects: Promise<SidebarProj
         <Button variant="ghost" size="icon" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
           <MenuIcon />
         </Button>
-        <span className="font-semibold">Workspace</span>
+        <span className="font-display text-xl font-extrabold tracking-[-0.03em]">Workspace<span className="text-destructive-foreground">.</span></span>
         <Button variant="ghost" size="icon" className="ml-auto" aria-label="Search" onClick={() => setPaletteOpen(true)}>
           <SearchIcon />
         </Button>
@@ -132,8 +133,8 @@ export function Sidebar({ projects, userLabel }: { projects: Promise<SidebarProj
         )}
       >
         <div className="flex h-14 items-center justify-between px-4">
-          <Link href="/" className="font-semibold tracking-tight">
-            Workspace
+          <Link href="/" className="font-display text-2xl leading-none font-extrabold tracking-[-0.03em]">
+            Workspace<span className="text-destructive-foreground">.</span>
           </Link>
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Close navigation" onClick={() => setNavOpen(false)}>
             <XIcon />

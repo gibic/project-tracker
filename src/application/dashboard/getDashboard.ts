@@ -1,6 +1,7 @@
 import type { AppContext } from '../context'
 import type { ProjectWithProgress } from '../projects/useCases'
 import type { NoteSummary } from '@/domain/notes/note'
+import type { ProjectColor } from '@/domain/projects/project'
 import type { TaskSummary } from '@/domain/tasks/task'
 
 import { compareByUrgency, isDueSoon, isOverdue } from '@/domain/tasks/task'
@@ -8,6 +9,7 @@ import { listProjects } from '../projects/useCases'
 
 export interface DashboardTask extends TaskSummary {
   projectName: string
+  projectColor: ProjectColor
 }
 
 export interface Dashboard {
@@ -41,8 +43,11 @@ export const getDashboard = async (ctx: AppContext): Promise<Dashboard> => {
       ])
     : [[], 0]
 
-  const names = new Map(projects.map((p) => [p.id, p.name]))
-  const withProject = (task: TaskSummary): DashboardTask => ({ ...task, projectName: names.get(task.projectId) ?? '' })
+  const byId = new Map(projects.map((p) => [p.id, p]))
+  const withProject = (task: TaskSummary): DashboardTask => {
+    const project = byId.get(task.projectId)
+    return { ...task, projectName: project?.name ?? '', projectColor: project?.color ?? 'slate' }
+  }
 
   return {
     projects,

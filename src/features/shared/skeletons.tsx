@@ -6,9 +6,9 @@ import { cn } from '@/utilities/ui'
 
 export function PageHeaderSkeleton({ description = true, actions = 0 }: { description?: boolean; actions?: number }) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-4" aria-hidden>
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b-2 border-foreground pb-5" aria-hidden>
       <div className="flex flex-col gap-2">
-        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-11 w-56" />
         {description && <Skeleton className="h-4 w-32" />}
       </div>
       {actions > 0 && (

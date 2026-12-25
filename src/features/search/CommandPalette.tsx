@@ -395,7 +395,7 @@ function SearchResultGroups({
         <CommandGroup heading="Projects">
           {projects.map((project) => (
             <CommandItem key={project.id} value={`project-${project.id}`} onSelect={() => go(`/projects/${project.id}`)}>
-              <span className={cn('ml-1 size-2 shrink-0 rounded-full', projectDotClass[project.color])} />
+              <span className={cn('ml-1 size-2 shrink-0', projectDotClass[project.color])} />
               <ResultText title={project.name} snippet={project.snippet} />
               {project.status === 'archived' && <Badge variant="outline">Archived</Badge>}
             </CommandItem>
@@ -411,7 +411,7 @@ function SearchResultGroups({
                 <Icon aria-label={TASK_STATUS_LABELS[task.status]} />
                 <ResultText title={task.title} snippet={task.snippet} done={task.status === 'done'} />
                 <CommandShortcut className="flex max-w-[40%] items-center gap-1.5 tracking-normal">
-                  <span className={cn('size-2 shrink-0 rounded-full', projectDotClass[task.project.color])} />
+                  <span className={cn('size-2 shrink-0', projectDotClass[task.project.color])} />
                   <span className="truncate">{task.project.name}</span>
                 </CommandShortcut>
               </CommandItem>
@@ -466,7 +466,7 @@ function ProjectPicker({
     <CommandGroup heading="Active projects">
       {matches.map((project) => (
         <CommandItem key={project.id} value={`pick-${project.id}`} onSelect={() => onPick(project)}>
-          <span className={cn('ml-1 size-2 shrink-0 rounded-full', projectDotClass[project.color])} />
+          <span className={cn('ml-1 size-2 shrink-0', projectDotClass[project.color])} />
           <span className="truncate">{project.name}</span>
         </CommandItem>
       ))}

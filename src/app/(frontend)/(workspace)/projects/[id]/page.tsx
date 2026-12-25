@@ -7,7 +7,7 @@ import { getProjectBoard } from '@/application/projects/useCases'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { projectDotClass } from '@/features/projects/colors'
-import { ProgressBar } from '@/features/projects/ProgressBar'
+import { PercentDone, StatusBar } from '@/features/projects/StatusBar'
 import { ProjectActions } from '@/features/projects/ProjectActions'
 import { PageHeader } from '@/features/shared/PageHeader'
 import { SectionHeading } from '@/features/shared/headings'
@@ -44,8 +44,8 @@ export default async function ProjectPage(props: Props) {
     <>
       <PageHeader
         title={
-          <span className="flex items-center gap-2">
-            <span className={cn('size-3 shrink-0 rounded-full', projectDotClass[project.color])} />
+          <span className="flex items-center gap-3">
+            <span aria-hidden className={cn('size-5 shrink-0 sm:size-6', projectDotClass[project.color])} />
             <span className="min-w-0 [overflow-wrap:anywhere]">{project.name}</span>
             {readOnly && <Badge variant="outline">Archived</Badge>}
           </span>
@@ -53,8 +53,9 @@ export default async function ProjectPage(props: Props) {
         description={
           <div className="flex flex-col gap-3">
             {project.description && <p className="[overflow-wrap:anywhere]">{project.description}</p>}
-            <div className="w-full max-w-md sm:w-96">
-              <ProgressBar progress={project.progress} color={project.color} />
+            <div className="flex w-full max-w-md items-end gap-4 sm:w-96">
+              <StatusBar progress={project.progress} className="min-w-0 flex-1" />
+              <PercentDone percent={project.progress.percent} className="text-4xl" />
             </div>
           </div>
         }
