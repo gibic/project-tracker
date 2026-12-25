@@ -20,7 +20,7 @@ export function ProgressBar({
   return (
     <div className={cn('flex items-center', compact ? 'gap-2' : 'gap-3')}>
       <div
-        className={cn('flex-1 overflow-hidden rounded-full bg-muted', compact ? 'h-1' : 'h-1.5')}
+        className={cn('flex-1 overflow-hidden bg-muted', compact ? 'h-1.5' : 'h-2.5')}
         role="progressbar"
         aria-label={label}
         aria-valuemin={0}
@@ -28,10 +28,10 @@ export function ProgressBar({
         aria-valuenow={progress.percent}
         aria-valuetext={`${progress.done} of ${progress.total} done`}
       >
-        <div className={cn('h-full rounded-full', projectDotClass[color])} style={{ width: `${progress.percent}%` }} />
+        <div className={cn('h-full', projectDotClass[color])} style={{ width: `${progress.percent}%` }} />
       </div>
       <span
-        className={cn('text-right text-xs tabular-nums text-muted-foreground', compact ? 'shrink-0' : 'w-20')}
+        className={cn('text-right font-mono text-xs tabular-nums text-muted-foreground', compact ? 'shrink-0' : 'w-20')}
       >
         {progress.done}/{progress.total}
         {!compact && ' done'}

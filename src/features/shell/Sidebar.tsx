@@ -50,7 +50,7 @@ const linkClass = (state: 'active' | 'ancestor' | 'none') =>
   cn(
     'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors pointer-coarse:py-2.5',
     state === 'active'
-      ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+      ? 'bg-highlight font-semibold text-highlight-foreground'
       : state === 'ancestor'
         ? 'font-medium text-sidebar-foreground hover:bg-sidebar-accent'
         : 'text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',

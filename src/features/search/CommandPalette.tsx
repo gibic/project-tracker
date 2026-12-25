@@ -199,7 +199,7 @@ function PaletteBody({ projects, close }: { projects: Promise<PaletteProject[]>;
         autoFocus
       />
       {error && (
-        <p role="alert" className="border-b px-3 py-2 text-sm text-destructive">
+        <p role="alert" className="border-b px-3 py-2 text-sm text-destructive-foreground">
           {error}
         </p>
       )}
@@ -388,7 +388,7 @@ function SearchResultGroups({
 
   return (
     <>
-      {error && <p className="px-3 py-2 text-sm text-destructive">{error}</p>}
+      {error && <p className="px-3 py-2 text-sm text-destructive-foreground">{error}</p>}
       {loading && empty && (
         <CommandLoading>
           <p className="px-3 py-2 text-sm text-muted-foreground">Searching…</p>
