@@ -16,7 +16,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/utilities/ui'
 import { callAction } from '../../shared/callAction'
 import { onFormSubmit } from '../../shared/formSubmit'
+import { useUnsavedChangesGuard } from '../../shared/useUnsavedChangesGuard'
 import { previewNoteAction, saveNoteAction } from '../actions'
+import { hasDraftChanges, isFieldEdited, type NoteDraft } from '../noteForm'
 import { NoteHtml } from './NoteHtml'
 
 // CodeMirror is only needed on this screen and only in the browser: keep it out of every other bundle.
@@ -34,6 +36,8 @@ export interface NoteEditorProps {
 
 export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorProps) {
   const formRef = useRef<HTMLFormElement>(null)
+  const titleRef = useRef<HTMLInputElement>(null)
+  const tagsRef = useRef<HTMLInputElement>(null)
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<{ message: string; field?: string } | null>(null)
   const [body, setBody] = useState(note?.body ?? '')
@@ -41,6 +45,15 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
   const [previewHtml, setPreviewHtml] = useState('')
   const [projectIds, setProjectIds] = useState<ID[]>(note?.projectIds ?? defaults.projectIds ?? [])
   const [taskIds, setTaskIds] = useState<ID[]>(note?.taskIds ?? defaults.taskIds ?? [])
+
+  // What the editor opened with; leaving asks first when the user changed any of it.
+  const [opened] = useState<NoteDraft>({ body, projectIds, taskIds })
+  useUnsavedChangesGuard(
+    () =>
+      hasDraftChanges(opened, { body, projectIds, taskIds }) ||
+      [titleRef.current, tagsRef.current].some((field) => field !== null && isFieldEdited(field)),
+    'Discard your unsaved changes to this note?',
+  )
 
   const toggle = (list: ID[], id: ID, on: boolean) => (on ? [...list, id] : list.filter((x) => x !== id))
 
@@ -78,6 +91,7 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
         <div className="flex flex-col gap-2">
           <Label htmlFor="note-title">Title</Label>
           <Input
+            ref={titleRef}
             id="note-title"
             name="title"
             defaultValue={note?.title ?? defaults.title}
@@ -131,7 +145,7 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
       <div className="flex min-w-0 flex-col gap-6">
         <div className="flex flex-col gap-2">
           <Label htmlFor="note-tags">Tags</Label>
-          <Input id="note-tags" name="tags" defaultValue={note?.tags.join(', ')} placeholder="research, ideas" />
+          <Input ref={tagsRef} id="note-tags" name="tags" defaultValue={note?.tags.join(', ')} placeholder="research, ideas" />
           <p className="text-xs text-muted-foreground">Comma separated.</p>
         </div>
 

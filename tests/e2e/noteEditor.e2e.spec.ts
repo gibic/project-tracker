@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type Dialog, type Locator, type Page } from '@playwright/test'
 
 import { cleanupTestUser, seedTestUser, testUser } from '../helpers/seedUser'
 
@@ -214,5 +214,179 @@ test.describe('Note editor', () => {
     await expect(page.getByRole('heading', { name: `Offline ${stamp}` })).toBeVisible()
     await expect(page.getByRole('article')).toContainText('Written while offline')
     await expect(page.getByRole('link', { name: '#offline' })).toBeVisible()
+  })
+
+  test.describe('asks before unsaved changes are lost', () => {
+    /** Runs `leave`, which must open exactly one dialog, and answers it. Returns its type. */
+    const answer = async (accept: boolean, leave: () => Promise<unknown>) => {
+      const types: string[] = []
+      const onDialog = async (dialog: Dialog) => {
+        types.push(dialog.type())
+        await (accept ? dialog.accept() : dialog.dismiss())
+      }
+      page.on('dialog', onDialog)
+      try {
+        await leave()
+        await expect.poll(() => types.length).toBeGreaterThan(0)
+        await page.waitForTimeout(300) // a second prompt would show up right after
+      } finally {
+        page.off('dialog', onDialog)
+      }
+      expect(types).toHaveLength(1)
+      return types[0]
+    }
+
+    /** Runs `leave`, which must not open a dialog. */
+    const withoutPrompt = async (leave: () => Promise<unknown>) => {
+      const messages: string[] = []
+      const onDialog = async (dialog: Dialog) => {
+        messages.push(dialog.message())
+        await dialog.accept()
+      }
+      page.on('dialog', onDialog)
+      try {
+        await leave()
+      } finally {
+        page.off('dialog', onDialog)
+      }
+      expect(messages).toEqual([])
+    }
+
+    const dashboardLink = () => page.getByRole('navigation').getByRole('link', { name: 'Dashboard' })
+    const dashboard = () => page.getByRole('heading', { name: 'Dashboard' })
+
+    /** Notes list -> New note, by links, so Back stays inside the app. */
+    const draftFromNotes = async (title: string) => {
+      await page.goto(`${baseURL}/notes`)
+      await page.getByRole('main').getByRole('link', { name: 'New note' }).first().click()
+      await expect(page).toHaveURL(`${baseURL}/notes/new`)
+      await page.getByLabel('Title').fill(title)
+      editor = page.getByRole('textbox', { name: 'Content' })
+      await editor.click()
+      await page.keyboard.type('A long draft')
+    }
+
+    const expectDraft = async (title: string) => {
+      await expect(page).toHaveURL(`${baseURL}/notes/new`)
+      await expect(page.getByLabel('Title')).toHaveValue(title)
+      expect(await text()).toBe('A long draft')
+    }
+
+    test('sidebar link: stay keeps the draft, leave goes on', async () => {
+      const title = `Guard link ${stamp}`
+      await draftFromNotes(title)
+      expect(await answer(false, () => dashboardLink().click())).toBe('confirm')
+      await expectDraft(title)
+      expect(await answer(true, () => dashboardLink().click())).toBe('confirm')
+      await expect(dashboard()).toBeVisible()
+    })
+
+    test('link that loads a full page asks only once', async () => {
+      await draftFromNotes(`Guard admin ${stamp}`)
+      expect(await answer(true, () => page.getByRole('link', { name: 'Admin panel' }).click())).toBe('confirm')
+      await expect(page).toHaveURL(/\/admin/, { timeout: 20_000 }) // the dev server may still have to compile it
+    })
+
+    test('command palette', async () => {
+      const title = `Guard palette ${stamp}`
+      await draftFromNotes(title)
+      const goToProjects = async () => {
+        await page.keyboard.press('Control+k')
+        await page.getByRole('option', { name: 'Projects', exact: true }).click()
+      }
+      expect(await answer(false, goToProjects)).toBe('confirm')
+      await expectDraft(title)
+      expect(await answer(true, goToProjects)).toBe('confirm')
+      await expect(page).toHaveURL(`${baseURL}/projects`)
+    })
+
+    test('command palette: another new note replaces the draft only after asking', async () => {
+      const title = `Guard replace ${stamp}`
+      const other = `Other ${stamp}`
+      await draftFromNotes(title)
+      const createOther = async () => {
+        await page.keyboard.press('Control+k')
+        await page.getByPlaceholder('Search projects, tasks and notes').fill(other)
+        await page.getByRole('option', { name: `Create note “${other}”` }).click()
+      }
+      expect(await answer(false, createOther)).toBe('confirm')
+      await expectDraft(title)
+      expect(await answer(true, createOther)).toBe('confirm')
+      await expect(page.getByLabel('Title')).toHaveValue(other)
+      expect(await text()).toBe('')
+
+      // The new editor is guarded on its own: clean now, and "stay" returns to its own URL.
+      await editor.click()
+      await page.keyboard.type('Second draft')
+      expect(await answer(false, () => page.evaluate(() => window.history.go(-2)))).toBe('confirm')
+      await expect(page).toHaveURL(`${baseURL}/notes/new?title=${encodeURIComponent(other)}`)
+      expect(await text()).toBe('Second draft')
+    })
+
+    test('browser Back and Forward, more than once', async () => {
+      const title = `Guard back ${stamp}`
+      await draftFromNotes(title)
+      const back = () => page.evaluate(() => window.history.back())
+      expect(await answer(false, back)).toBe('confirm')
+      await expectDraft(title)
+      expect(await answer(false, back)).toBe('confirm')
+      await expectDraft(title)
+      expect(await answer(true, back)).toBe('confirm')
+      await expect(page).toHaveURL(`${baseURL}/notes`)
+      await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible()
+
+      // The entry behind the editor survived "stay": Forward returns to it, now without a draft.
+      await withoutPrompt(() => page.goForward())
+      await expect(page).toHaveURL(`${baseURL}/notes/new`)
+    })
+
+    test('reload', async () => {
+      const title = `Guard reload ${stamp}`
+      await draftFromNotes(title)
+      expect(await answer(false, () => page.evaluate(() => window.location.reload()))).toBe('beforeunload')
+      await expectDraft(title)
+    })
+
+    test('sign out: stay keeps the draft and the session', async () => {
+      const title = `Guard sign out ${stamp}`
+      await draftFromNotes(title)
+      expect(await answer(false, () => page.getByRole('button', { name: 'Sign out' }).click())).toBe('confirm')
+      await expectDraft(title)
+      await withoutPrompt(() => save())
+    })
+
+    test('does not ask when nothing changed, was undone, or was saved', async () => {
+      await page.goto(`${baseURL}/notes/new?title=Prefilled`)
+      await expect(page.getByLabel('Title')).toHaveValue('Prefilled')
+      await expect(page.getByRole('textbox', { name: 'Content' })).toBeVisible()
+      await withoutPrompt(async () => {
+        await dashboardLink().click()
+        await expect(dashboard()).toBeVisible()
+      })
+
+      const title = `Guard saved ${stamp}`
+      await draftFromNotes(title)
+      await withoutPrompt(async () => {
+        await save()
+        await page.getByRole('link', { name: 'Edit' }).click()
+        await expect(page.getByRole('textbox', { name: 'Content' })).toBeVisible()
+        await page.getByLabel('Tags').fill('temporary')
+        await page.getByLabel('Tags').fill('')
+        await dashboardLink().click()
+        await expect(dashboard()).toBeVisible()
+      })
+    })
+
+    test('editing an existing note: a changed tag is enough to ask', async () => {
+      await newNote(`Guard edit ${stamp}`)
+      await save()
+      await page.getByRole('link', { name: 'Edit' }).click()
+      await expect(page).toHaveURL(/\/edit$/)
+      await page.getByLabel('Tags').fill('changed')
+      expect(await answer(false, () => dashboardLink().click())).toBe('confirm')
+      await expect(page.getByLabel('Tags')).toHaveValue('changed')
+      await withoutPrompt(() => save('Save note'))
+      await expect(page.getByRole('link', { name: '#changed' })).toBeVisible()
+    })
   })
 })

@@ -39,6 +39,7 @@ import { cn } from '@/utilities/ui'
 import { createProjectAction } from '../projects/actions'
 import { callAction } from '../shared/callAction'
 import { projectDotClass } from '../projects/colors'
+import { confirmLeave } from '../shared/unsavedChanges'
 import { useUIStore } from '../shell/uiStore'
 import { createTaskAction } from '../tasks/actions'
 import { usePaletteSearch } from './usePaletteSearch'
@@ -146,7 +147,7 @@ function PaletteBody({ projects, close }: { projects: Promise<PaletteProject[]>;
   }
   const go = (href: string) => {
     close()
-    router.push(href)
+    if (confirmLeave(href)) router.push(href)
   }
 
   const submit = (create: () => Promise<{ ok: true; href: string } | { ok: false; error: string }>) =>

@@ -23,6 +23,7 @@ import { cn } from '@/utilities/ui'
 import { logoutAction } from '../auth/actions'
 import { projectDotClass } from '../projects/colors'
 import { MetaLabel } from '../shared/headings'
+import { confirmLeave } from '../shared/unsavedChanges'
 import { useUIStore } from './uiStore'
 
 const NAV = [
@@ -178,7 +179,12 @@ export function Sidebar({ projects, userLabel }: { projects: Promise<SidebarProj
             <SettingsIcon className="size-4" />
             Admin panel
           </Link>
-          <form action={logoutAction}>
+          <form
+            action={logoutAction}
+            onSubmit={(event) => {
+              if (!confirmLeave()) event.preventDefault()
+            }}
+          >
             <button type="submit" className={cn(linkClass('none'), 'w-full')}>
               <LogOutIcon className="size-4" />
               Sign out

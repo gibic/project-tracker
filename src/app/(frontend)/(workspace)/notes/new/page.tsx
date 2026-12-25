@@ -16,7 +16,9 @@ export default async function NewNotePage({ searchParams }: Props) {
   return (
     <>
       <PageHeader title="New note" />
+      {/* Next.js keeps the page mounted when only the query changes; `key` starts the other note afresh. */}
       <NoteEditor
+        key={JSON.stringify([title, projectId, taskId])}
         projects={projects}
         tasks={tasks}
         defaults={{
