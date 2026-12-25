@@ -22,7 +22,9 @@ import { useTaskMutations } from '../useTaskMutations'
  */
 export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolean }) {
   const color = useBoardStore((s) => s.projectColor)
-  const { checklist } = useTaskMutations()
+  // Shown in this section: the board's banner is behind the dialog.
+  const [error, setError] = useState<string | null>(null)
+  const { checklist } = useTaskMutations({ onError: setError })
   const [draft, setDraft] = useState('')
   // Only the handle starts a drag, so text inside a row stays selectable.
   const [armedId, setArmedId] = useState<ID | null>(null)
@@ -179,6 +181,11 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
             className="h-7 border-none px-1 shadow-none focus-visible:ring-0 md:text-sm"
           />
         </div>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {error}
+        </p>
       )}
     </div>
   )

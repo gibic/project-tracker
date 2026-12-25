@@ -46,26 +46,32 @@ const randomUUID = (): string => {
 /**
  * Bridges board UI and server actions: optimistic store update first, server call second.
  * Server revalidation then syncs the store; on failure the server's copy is reloaded instead.
+ *
+ * Errors go to the board's banner unless `onError` is given. The task dialog passes its own:
+ * the banner sits behind the modal, where nobody sees it. `onError(null)` clears it when a
+ * change starts. `remove` always reports to the board, because it closes the dialog first.
  */
-export function useTaskMutations() {
+export function useTaskMutations({ onError }: { onError?: (error: string | null) => void } = {}) {
   const store = useBoardStoreApi()
   const router = useRouter()
   const [pending, startTransition] = useTransition()
 
-  const fail = (error: string) => store.getState().setError(error)
+  const setBoardError = (error: string | null) => store.getState().setError(error)
+  const report = onError ?? setBoardError
+  const fail = (error: string) => report(error)
 
   /**
    * Undoes a failed optimistic change by reloading the board from the server. Restoring a snapshot
    * taken before the change would also undo later changes that did save.
    */
-  const rollback = (error: string) => {
-    fail(error)
+  const rollback = (error: string, show: (error: string) => void = fail) => {
+    show(error)
     router.refresh()
   }
 
   /** `beforeId`/`afterId` are the visible neighbours above/below the drop point. */
   const move = (taskId: ID, status: TaskStatus, beforeId: ID | null, afterId: ID | null) => {
-    const { tasks, applyMove, setError } = store.getState()
+    const { tasks, applyMove } = store.getState()
     const byId = (id: ID | null) => (id ? tasks.find((t) => t.id === id) : undefined)
     const lastInColumn = tasks
       .filter((t) => t.status === status && t.id !== taskId)
@@ -76,7 +82,7 @@ export function useTaskMutations() {
         ? positionBetween(byId(beforeId)?.position, byId(afterId)?.position)
         : positionBetween(lastInColumn?.position, null)
 
-    setError(null)
+    report(null)
     applyMove(taskId, status, position, new Date())
     startTransition(async () => {
       const result = await callAction(moveTaskAction({ taskId, status, beforeId, afterId }))
@@ -85,6 +91,7 @@ export function useTaskMutations() {
   }
 
   const create = (input: TaskForm, onDone?: () => void) => {
+    report(null)
     startTransition(async () => {
       const result = await callAction(createTaskAction({ ...input, projectId: store.getState().projectId }))
       if (!result.ok) return fail(result.error)
@@ -94,6 +101,7 @@ export function useTaskMutations() {
   }
 
   const update = (id: ID, input: TaskForm, onDone?: () => void) => {
+    report(null)
     startTransition(async () => {
       const result = await callAction(updateTaskAction(id, input))
       if (!result.ok) return fail(result.error)
@@ -104,6 +112,7 @@ export function useTaskMutations() {
 
   /** Opens the copy once the server has created it. */
   const duplicate = (id: ID) => {
+    report(null)
     startTransition(async () => {
       const result = await callAction(duplicateTaskAction(id))
       if (!result.ok) return fail(result.error)
@@ -117,7 +126,7 @@ export function useTaskMutations() {
     onDone?.()
     startTransition(async () => {
       const result = await callAction(deleteTaskAction(id))
-      if (!result.ok) rollback(result.error)
+      if (!result.ok) rollback(result.error, setBoardError)
     })
   }
 
@@ -130,7 +139,7 @@ export function useTaskMutations() {
     change: (items: ChecklistItem[]) => ChecklistItem[],
     persist: () => Promise<ActionResult<Task>>,
   ) => {
-    const { tasks, setChecklist, setError } = store.getState()
+    const { tasks, setChecklist } = store.getState()
     const task = tasks.find((t) => t.id === taskId)
     if (!task) return
     let next: ChecklistItem[]
@@ -140,7 +149,7 @@ export function useTaskMutations() {
       if (isDomainError(error)) return fail(error.message)
       throw error
     }
-    setError(null)
+    report(null)
     setChecklist(taskId, next)
     startTransition(async () => {
       const result = await callAction(persist())

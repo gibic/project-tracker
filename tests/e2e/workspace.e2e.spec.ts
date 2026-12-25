@@ -139,7 +139,7 @@ test.describe('Workspace', () => {
     await dialog.getByLabel('Description').fill('Typed while offline')
     await dialog.getByRole('button', { name: 'Save' }).click()
 
-    await expect(page.getByRole('main').getByRole('alert')).toContainText('reach the server')
+    await expect(dialog.getByRole('alert')).toContainText('reach the server')
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('Title')).toHaveValue('Edited while offline')
     await expect(dialog.getByLabel('Description')).toHaveValue('Typed while offline')
@@ -148,6 +148,45 @@ test.describe('Workspace', () => {
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('region', { name: 'To do' }).getByText('Edited while offline')).toBeVisible()
+  })
+
+  test('shows errors from the task dialog inside it, not behind it', async () => {
+    const { project, card } = await openOwnBoard('Dialog errors')
+    await card.click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    const description = dialog.getByLabel('Description')
+    await expect(description).toHaveAttribute('maxlength', '5000')
+
+    // The server's limit still applies to a value the attribute does not stop (as in the issue).
+    await description.evaluate((element) => element.removeAttribute('maxlength'))
+    await description.fill('x'.repeat(5001))
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    const alert = dialog.getByRole('alert')
+    await expect(alert).toContainText('5000')
+    await expect(dialog).toBeVisible()
+    // On top, not under the modal's backdrop.
+    await alert.scrollIntoViewIfNeeded()
+    expect(
+      await alert.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      }),
+    ).toBe(true)
+
+    // A checklist change that fails says so in the checklist.
+    await page.route(
+      `**/projects/${project.id}`,
+      (route) => (route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback()),
+      { times: 1 },
+    )
+    await dialog.getByLabel('Add checklist item').fill('Never saved')
+    await dialog.getByLabel('Add checklist item').press('Enter')
+    await expect(dialog.getByRole('alert').filter({ hasText: 'reach the server' })).toBeVisible()
+
+    await description.fill('')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
   })
 
   test('asks before a task dialog discards unsaved edits', async () => {

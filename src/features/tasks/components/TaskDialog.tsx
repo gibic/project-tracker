@@ -79,7 +79,9 @@ function TaskForm({
 }) {
   const projectId = useBoardStore((s) => s.projectId)
   const closeTask = useBoardStore((s) => s.closeTask)
-  const { update, duplicate, remove, pending } = useTaskMutations()
+  // Shown above the buttons: the board's banner is behind the dialog.
+  const [error, setError] = useState<string | null>(null)
+  const { update, duplicate, remove, pending } = useTaskMutations({ onError: setError })
   // What the form showed when it opened; a save sends only what differs from it.
   const [opened] = useState(() => taskFormValues(task))
   const formRef = useRef<HTMLFormElement>(null)
@@ -120,6 +122,7 @@ function TaskForm({
             name="description"
             defaultValue={task.description}
             rows={4}
+            maxLength={5000}
           />
         </div>
         <div className="flex flex-col gap-2">
@@ -219,6 +222,12 @@ function TaskForm({
           </ul>
         )}
       </div>
+
+      {error && (
+        <p role="alert" className="text-sm text-destructive-foreground">
+          {error}
+        </p>
+      )}
 
       {!readOnly && (
         <div className="flex items-center justify-between gap-2">
