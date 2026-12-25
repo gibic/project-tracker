@@ -463,6 +463,18 @@ describe('dashboard', () => {
     expect(dashboard.totals).toMatchObject({ openTasks: 1, doneThisWeek: 1 })
     expect(dashboard.inProgress.map((t) => t.title)).toEqual(['Open'])
   })
+
+  it('lists every task in progress, most urgent first', async () => {
+    const { ctx, project } = await setup()
+    for (let i = 1; i <= 12; i++) {
+      await createTask(ctx, { projectId: project.id, title: `Task ${i}`, status: 'in_progress' })
+    }
+    await createTask(ctx, { projectId: project.id, title: 'Urgent', status: 'in_progress', priority: 'high' })
+
+    const { inProgress } = await getDashboard(ctx)
+    expect(inProgress).toHaveLength(13)
+    expect(inProgress[0].title).toBe('Urgent')
+  })
 })
 
 describe('search', () => {

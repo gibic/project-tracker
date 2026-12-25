@@ -469,6 +469,29 @@ test.describe('Workspace', () => {
     await expect(dialog).toBeHidden()
   })
 
+  test('shows every task in progress on the dashboard, with the real count', async () => {
+    const { payload, project } = await openOwnBoard('Many in progress')
+    const owner = (await payload.find({ collection: 'users', where: { email: { equals: testUser.email } } })).docs[0]
+    for (let i = 1; i <= 12; i++) {
+      await payload.create({
+        collection: 'tasks',
+        data: { title: `Busy ${i}`, project: project.id, status: 'in_progress', priority: 'medium', position: i * 1024, owner: owner.id },
+        user: owner,
+      })
+    }
+    // Other tests may have tasks in progress too.
+    const { totalDocs } = await payload.count({
+      collection: 'tasks',
+      where: { 'owner.email': { equals: testUser.email }, status: { equals: 'in_progress' }, 'project.status': { equals: 'active' } },
+    })
+    expect(totalDocs).toBeGreaterThanOrEqual(12)
+
+    await page.goto(baseURL)
+    const sectionHeader = page.locator('header', { has: page.getByRole('heading', { name: 'In progress', exact: true }) })
+    await expect(sectionHeader).toHaveText(`In progress${totalDocs}`)
+    await expect(page.getByRole('main').getByRole('link', { name: /^Busy \d+/ })).toHaveCount(12)
+  })
+
   test('writes notes linked with [[wiki links]]', async () => {
     await page.goto(`${baseURL}/notes/new`)
     await page.getByLabel('Title').fill(noteTitle)

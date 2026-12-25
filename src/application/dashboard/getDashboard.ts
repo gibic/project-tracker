@@ -53,11 +53,7 @@ export const getDashboard = async (ctx: AppContext): Promise<Dashboard> => {
     projects,
     overdue: open.filter((t) => isOverdue(t, now, ctx.clock.timeZone)).sort(compareByUrgency).map(withProject),
     dueSoon: open.filter((t) => isDueSoon(t, now, ctx.clock.timeZone)).sort(compareByUrgency).map(withProject),
-    inProgress: open
-      .filter((t) => t.status === 'in_progress')
-      .sort(compareByUrgency)
-      .slice(0, 10)
-      .map(withProject),
+    inProgress: open.filter((t) => t.status === 'in_progress').sort(compareByUrgency).map(withProject),
     inReview: open.filter((t) => t.status === 'review').sort(compareByUrgency).map(withProject),
     recentNotes,
     totals: {
