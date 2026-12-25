@@ -22,7 +22,7 @@ describe('runAction', () => {
   it('returns an error without a session, instead of redirecting away from the form', async () => {
     vi.mocked(findAppContext).mockResolvedValue(null)
     const execute = vi.fn()
-    expect(await runAction(execute)).toEqual({ ok: false, error: SESSION_EXPIRED_MESSAGE })
+    expect(await runAction(execute)).toEqual({ ok: false, error: SESSION_EXPIRED_MESSAGE, sessionExpired: true })
     expect(execute).not.toHaveBeenCalled()
   })
 

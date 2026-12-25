@@ -7,7 +7,13 @@ import { findAppContext } from './server'
 
 export type ActionResult<T = undefined> =
   | { ok: true; data: T }
-  | { ok: false; error: string; field?: string }
+  | {
+      ok: false
+      error: string
+      field?: string
+      /** Set when there is no session. Don't reload the page then: that ends on /login. */
+      sessionExpired?: true
+    }
 
 export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Sign in again in a new tab, then try again here.'
 
@@ -21,7 +27,7 @@ export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Sign in again 
 export const runAction = async <T>(execute: (ctx: AppContext) => Promise<T>): Promise<ActionResult<T>> => {
   try {
     const ctx = await findAppContext()
-    if (!ctx) return { ok: false, error: SESSION_EXPIRED_MESSAGE }
+    if (!ctx) return { ok: false, error: SESSION_EXPIRED_MESSAGE, sessionExpired: true }
     return { ok: true, data: await execute(ctx) }
   } catch (error) {
     unstable_rethrow(error) // let Next.js redirect / notFound through

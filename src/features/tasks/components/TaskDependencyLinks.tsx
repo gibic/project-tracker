@@ -59,7 +59,8 @@ export function TaskDependencyLinks({ task, readOnly }: { task: Task; readOnly: 
       const result = await callAction(action(input))
       if (!result.ok) {
         setError(result.error)
-        router.refresh()
+        // Without a session a reload ends on /login and loses unsaved edits in the task form.
+        if (!result.sessionExpired) router.refresh()
       }
     })
   }

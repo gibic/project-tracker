@@ -31,6 +31,8 @@ import {
 import { callAction } from '../shared/callAction'
 import { useBoardStoreApi } from './BoardStoreProvider'
 
+type Failure = Extract<ActionResult, { ok: false }>
+
 type TaskForm = Partial<Record<keyof TaskInput, unknown>> & { status?: unknown }
 
 /** `crypto.randomUUID` needs a secure context; plain-http LAN access only has `getRandomValues`. */
@@ -63,10 +65,14 @@ export function useTaskMutations({ onError }: { onError?: (error: string | null)
   /**
    * Undoes a failed optimistic change by reloading the board from the server. Restoring a snapshot
    * taken before the change would also undo later changes that did save.
+   *
+   * Without a session the reload would end on /login and take unsaved edits in the task dialog with
+   * it, so the server's last known copy is restored instead.
    */
-  const rollback = (error: string, show: (error: string) => void = fail) => {
-    show(error)
-    router.refresh()
+  const rollback = (failure: Failure, show: (error: string) => void = fail) => {
+    show(failure.error)
+    if (failure.sessionExpired) store.getState().restoreSaved()
+    else router.refresh()
   }
 
   /** `beforeId`/`afterId` are the visible neighbours above/below the drop point. */
@@ -86,7 +92,7 @@ export function useTaskMutations({ onError }: { onError?: (error: string | null)
     applyMove(taskId, status, position, new Date())
     startTransition(async () => {
       const result = await callAction(moveTaskAction({ taskId, status, beforeId, afterId }))
-      if (!result.ok) rollback(result.error)
+      if (!result.ok) rollback(result)
     })
   }
 
@@ -126,7 +132,7 @@ export function useTaskMutations({ onError }: { onError?: (error: string | null)
     onDone?.()
     startTransition(async () => {
       const result = await callAction(deleteTaskAction(id))
-      if (!result.ok) rollback(result.error, setBoardError)
+      if (!result.ok) rollback(result, setBoardError)
     })
   }
 
@@ -138,6 +144,7 @@ export function useTaskMutations({ onError }: { onError?: (error: string | null)
     taskId: ID,
     change: (items: ChecklistItem[]) => ChecklistItem[],
     persist: () => Promise<ActionResult<Task>>,
+    onSessionExpired?: () => void,
   ) => {
     const { tasks, setChecklist } = store.getState()
     const task = tasks.find((t) => t.id === taskId)
@@ -153,20 +160,29 @@ export function useTaskMutations({ onError }: { onError?: (error: string | null)
     setChecklist(taskId, next)
     startTransition(async () => {
       const result = await callAction(persist())
-      if (!result.ok) rollback(result.error)
+      if (result.ok) return
+      rollback(result)
+      if (result.sessionExpired) onSessionExpired?.()
     })
   }
 
+  /** `onSessionExpired`: nothing was saved, so the text can be offered for another try. */
   const checklist = {
-    add: (taskId: ID, text: string) => {
+    add: (taskId: ID, text: string, onSessionExpired?: () => void) => {
       const id = randomUUID()
       changeChecklist(
         taskId,
         (items) => addChecklistItem(items, { id, text: parseChecklistText(text) }),
         () => addChecklistItemAction(taskId, { id, text }),
+        onSessionExpired,
       )
     },
-    update: (taskId: ID, itemId: ID, patch: { text?: string; done?: boolean }) =>
+    update: (
+      taskId: ID,
+      itemId: ID,
+      patch: { text?: string; done?: boolean },
+      onSessionExpired?: () => void,
+    ) =>
       changeChecklist(
         taskId,
         (items) =>
@@ -175,6 +191,7 @@ export function useTaskMutations({ onError }: { onError?: (error: string | null)
             ...(patch.text !== undefined && { text: parseChecklistText(patch.text) }),
           }),
         () => updateChecklistItemAction(taskId, itemId, patch),
+        onSessionExpired,
       ),
     /** `beforeId`/`afterId` are the items that end up directly above/below. */
     move: (taskId: ID, itemId: ID, beforeId: ID | null, afterId: ID | null) =>

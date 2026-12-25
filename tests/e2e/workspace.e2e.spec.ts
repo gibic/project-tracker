@@ -42,6 +42,14 @@ test.describe('Workspace', () => {
     return { payload, project, card }
   }
 
+  const signIn = async (tab: Page) => {
+    await tab.goto(`${baseURL}/login`)
+    await tab.getByLabel('Email').fill(testUser.email)
+    await tab.getByLabel('Password').fill(testUser.password)
+    await tab.getByRole('button', { name: 'Sign in' }).click()
+    await expect(tab.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  }
+
   const expectStillInTodo = async () => {
     await expect(page.getByRole('region', { name: 'To do' }).getByText('Stays put')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Done' }).getByText('Stays put')).toHaveCount(0)
@@ -187,6 +195,116 @@ test.describe('Workspace', () => {
     await dialog.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+  })
+
+  test('keeps unsaved task edits when a checklist or blocker change finds the session expired', async () => {
+    const { payload, project, card } = await openOwnBoard('Session expired')
+    const { docs } = await payload.find({ collection: 'tasks', where: { project: { equals: project.id } } })
+    const owner = typeof project.owner === 'object' ? project.owner : await payload.findByID({ collection: 'users', id: project.owner })
+    const blocker = await payload.create({
+      collection: 'tasks',
+      data: { title: 'Comes first', project: project.id, status: 'todo', priority: 'medium', position: 2048, owner: owner.id },
+      user: owner,
+    })
+    await payload.update({
+      collection: 'tasks',
+      id: docs[0].id,
+      data: { blockedBy: [blocker.id], checklist: [{ text: 'First step', done: false, position: 1024 }] },
+      user: owner,
+    })
+    await page.reload()
+    await card.click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    const description = dialog.getByLabel('Description')
+    const step = dialog.getByRole('checkbox', { name: /First step/ })
+    const newItem = dialog.getByLabel('Add checklist item')
+    const expired = dialog.getByRole('alert').filter({ hasText: 'Your session has expired' })
+    const expectEditKept = async () => {
+      await page.waitForTimeout(500) // a reload would have reached /login by now
+      await expect(page).toHaveURL(`${baseURL}/projects/${project.id}`)
+      await expect(description).toHaveValue('Typed, not saved')
+    }
+    await description.fill('Typed, not saved')
+    await page.context().clearCookies()
+
+    // Ticking is undone, and a new item goes back to its input.
+    await step.click()
+    await expect(expired).toHaveCount(1)
+    await expect(step).not.toBeChecked()
+    await expectEditKept()
+    // Two in a row, the second before the first is answered: both come back, one after the other.
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    const board = `**/projects/${project.id}`
+    await page.route(board, async (route) => {
+      if (route.request().method() === 'POST') await held
+      await route.fallback()
+    })
+    await newItem.fill('Second step')
+    await newItem.press('Enter')
+    await newItem.fill('Third step')
+    await newItem.press('Enter')
+    await expect(dialog.getByRole('checkbox')).toHaveCount(3)
+    answer()
+    await expect(newItem).toHaveValue('Second step')
+    await expect(dialog.getByRole('checkbox')).toHaveCount(1)
+    await page.unroute(board)
+    await expectEditKept()
+
+    // A rename stays in its input, marked as not saved; Escape goes back to the saved text.
+    const itemText = dialog.getByRole('textbox', { name: 'Checklist item' })
+    const rename = async () => {
+      await itemText.first().fill('Renamed step')
+      await itemText.first().press('Enter')
+    }
+    await rename()
+    await expect(itemText.first()).toHaveAttribute('aria-invalid', 'true')
+    await expect(itemText.first()).toHaveValue('Renamed step')
+    await itemText.first().press('Escape')
+    await expect(itemText.first()).toHaveValue('First step')
+    await expect(itemText.first()).not.toHaveAttribute('aria-invalid')
+    await rename()
+    await expect(itemText.first()).toHaveAttribute('aria-invalid', 'true')
+    await expectEditKept()
+
+    const removeBlocker = dialog.getByRole('button', { name: 'Remove "Comes first" from blocked by' })
+    await removeBlocker.click()
+    await expect(expired).toHaveCount(2)
+    await expect(removeBlocker).toBeVisible()
+    await expectEditKept()
+
+    // Signed in again in another tab, everything can be saved from the same dialog.
+    const other = await page.context().newPage()
+    await signIn(other)
+    await other.close()
+    await newItem.press('Enter')
+    await expect(newItem).toHaveValue('Third step')
+    await newItem.press('Enter')
+    await expect(newItem).toHaveValue('')
+    await expect(dialog.getByRole('checkbox')).toHaveCount(3)
+    await step.click()
+    await itemText.first().press('Enter')
+    await expect(itemText.first()).not.toHaveAttribute('aria-invalid')
+    await removeBlocker.click()
+    await expect(removeBlocker).toHaveCount(0)
+    await expect(expired).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await page.reload()
+    await card.click()
+    await expect(description).toHaveValue('Typed, not saved')
+    await expect(dialog.getByRole('checkbox', { name: /Renamed step/ })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: /Second step|Third step/ })).toHaveCount(2)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+  })
+
+  test('undoes a move and stays on the board when the session has expired', async () => {
+    const { card } = await openOwnBoard('Move expired')
+    await page.context().clearCookies()
+    await card.dragTo(page.getByRole('region', { name: 'Done' }))
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('Your session has expired')
+    await expectStillInTodo()
+    await signIn(page)
   })
 
   test('asks before a task dialog discards unsaved edits', async () => {

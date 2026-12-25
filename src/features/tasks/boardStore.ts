@@ -27,6 +27,8 @@ export interface BoardState {
   projectId: ID
   projectColor: ProjectColor
   tasks: Task[]
+  /** The tasks as the server last returned them, without optimistic changes. */
+  savedTasks: Task[]
   filter: BoardFilter
   editingTaskId: ID | null
   draggingTaskId: ID | null
@@ -38,6 +40,8 @@ export interface BoardState {
 export interface BoardActions {
   /** Replaces local tasks with fresh server data after a revalidation. */
   syncFromServer: (tasks: Task[]) => void
+  /** Drops optimistic changes without asking the server. */
+  restoreSaved: () => void
   setFilter: (patch: Partial<BoardFilter>) => void
   openTask: (id: ID) => void
   closeTask: () => void
@@ -46,6 +50,7 @@ export interface BoardActions {
   endDrag: () => void
   /** Optimistic move; mirrors the server's `moveTask` so the UI does not wait for a round trip. */
   applyMove: (taskId: ID, status: TaskStatus, position: number, now: Date) => void
+  /** Adds or replaces a task with the server's copy of it. */
   upsertTask: (task: Task) => void
   /** Optimistic checklist change; the server's result replaces it. */
   setChecklist: (taskId: ID, checklist: ChecklistItem[]) => void
@@ -55,18 +60,23 @@ export interface BoardActions {
 
 export type BoardStore = BoardState & BoardActions
 
+const withTask = (tasks: Task[], task: Task): Task[] =>
+  tasks.some((t) => t.id === task.id) ? tasks.map((t) => (t.id === task.id ? task : t)) : [...tasks, task]
+
 export const createBoardStore = (projectId: ID, projectColor: ProjectColor, tasks: Task[]) =>
   createStore<BoardStore>()((set) => ({
     projectId,
     projectColor,
     tasks,
+    savedTasks: tasks,
     filter: { query: '', priority: 'all' },
     editingTaskId: null,
     draggingTaskId: null,
     dropTarget: null,
     error: null,
 
-    syncFromServer: (tasks) => set({ tasks }),
+    syncFromServer: (tasks) => set({ tasks, savedTasks: tasks }),
+    restoreSaved: () => set((s) => ({ tasks: s.savedTasks })),
     setFilter: (patch) => set((s) => ({ filter: { ...s.filter, ...patch } })),
     openTask: (editingTaskId) => set({ editingTaskId }),
     closeTask: () => set({ editingTaskId: null }),
@@ -81,11 +91,7 @@ export const createBoardStore = (projectId: ID, projectColor: ProjectColor, task
         ),
       })),
     upsertTask: (task) =>
-      set((s) => ({
-        tasks: s.tasks.some((t) => t.id === task.id)
-          ? s.tasks.map((t) => (t.id === task.id ? task : t))
-          : [...s.tasks, task],
-      })),
+      set((s) => ({ tasks: withTask(s.tasks, task), savedTasks: withTask(s.savedTasks, task) })),
     setChecklist: (taskId, checklist) =>
       set((s) => ({ tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, checklist } : t)) })),
     removeTask: (id) => set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),

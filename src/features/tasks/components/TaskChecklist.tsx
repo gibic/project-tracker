@@ -26,6 +26,10 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
   const [error, setError] = useState<string | null>(null)
   const { checklist } = useTaskMutations({ onError: setError })
   const [draft, setDraft] = useState('')
+  // Texts a missing session kept from being saved, so they can be tried again after signing in:
+  // new items waiting for their turn in the input, and renames by item id.
+  const [notAdded, setNotAdded] = useState<string[]>([])
+  const [notRenamed, setNotRenamed] = useState<Record<ID, string>>({})
   // Only the handle starts a drag, so text inside a row stays selectable.
   const [armedId, setArmedId] = useState<ID | null>(null)
   const [draggingId, setDraggingId] = useState<ID | null>(null)
@@ -39,8 +43,19 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
   const add = () => {
     const text = draft.trim()
     if (!text) return
-    checklist.add(task.id, text)
+    checklist.add(task.id, text, () => setNotAdded((texts) => [...texts, text]))
     setDraft('')
+  }
+  // Put a text that was not added back in the input as soon as that is free.
+  if (!draft && notAdded.length > 0) {
+    setDraft(notAdded[0])
+    setNotAdded(notAdded.slice(1))
+  }
+
+  const rename = (item: ChecklistItem, text: string) => {
+    setNotRenamed(({ [item.id]: _, ...others }) => others)
+    if (text === item.text) return
+    checklist.update(task.id, item.id, { text }, () => setNotRenamed((texts) => ({ ...texts, [item.id]: text })))
   }
 
   const endDrag = () => {
@@ -143,8 +158,9 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
                 />
                 <ItemText
                   item={item}
+                  notSaved={notRenamed[item.id]}
                   readOnly={readOnly}
-                  onCommit={(text) => checklist.update(task.id, item.id, { text })}
+                  onCommit={(text) => rename(item, text)}
                 />
                 {!readOnly && (
                   <button
@@ -191,13 +207,18 @@ export function TaskChecklist({ task, readOnly }: { task: Task; readOnly: boolea
   )
 }
 
-/** Inline-editable text. Saves on blur or Enter; Escape or an empty value reverts. */
+/**
+ * Inline-editable text. Saves on blur or Enter; Escape or an empty value reverts. `notSaved` is a
+ * text whose save failed: it stays in the input, marked, until it is saved or reverted.
+ */
 function ItemText({
   item,
+  notSaved,
   readOnly,
   onCommit,
 }: {
   item: ChecklistItem
+  notSaved?: string
   readOnly: boolean
   onCommit: (text: string) => void
 }) {
@@ -222,18 +243,19 @@ function ItemText({
 
   return (
     <input
-      // Remount when the saved text changes so the uncontrolled value follows the store.
-      key={item.text}
+      // Remount when the text changes so the uncontrolled value follows the store.
+      key={notSaved ?? item.text}
       aria-label="Checklist item"
-      defaultValue={item.text}
+      aria-invalid={notSaved !== undefined || undefined}
+      defaultValue={notSaved ?? item.text}
       maxLength={CHECKLIST_TEXT_MAX}
       onKeyDown={onKeyDown}
       onBlur={(event) => {
-        const text = event.currentTarget.value.trim()
-        if (!text) event.currentTarget.value = item.text
-        else if (text !== item.text) onCommit(text)
+        const text = event.currentTarget.value.trim() || item.text
+        event.currentTarget.value = text
+        if (text !== item.text || notSaved !== undefined) onCommit(text)
       }}
-      className={cn(className, 'rounded-sm bg-transparent px-1 py-0.5 outline-none focus-visible:bg-accent')}
+      className={cn(className, 'rounded-sm bg-transparent px-1 py-0.5 outline-none focus-visible:bg-accent aria-invalid:text-destructive-foreground')}
     />
   )
 }
