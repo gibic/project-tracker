@@ -202,7 +202,7 @@ Start from the inside (the simplest code) and move outward. Each layer only uses
   - `requireUser`: gets the logged-in user, or sends you to `/login`.
   - `getAppContext`: builds the `AppContext` for that user.
   - `loadOrNotFound`: runs a use case and shows a 404 page if the item doesn't exist.
-- `src/features/shared/actionResult.ts`: `runAction` runs a use case inside a server action. If something goes wrong, it returns `{ ok: false, error }` instead of crashing.
+- `src/features/shared/actionResult.ts`: `runAction` runs a use case inside a server action. If something goes wrong, it returns `{ ok: false, error }` instead of crashing. If your session has expired, it also returns an error rather than sending you to `/login`, so a form keeps what you typed.
 - `src/features/tasks/`: everything for the task board: the store, the server actions, and the components.
 - `src/features/shell/uiStore.ts`: remembers UI choices, like board view or list view.
 - `src/app/(frontend)/(workspace)/`: the pages that need a login.

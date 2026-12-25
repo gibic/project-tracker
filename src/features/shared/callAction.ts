@@ -13,7 +13,7 @@ export const orWhenUnreachable = async <R>(action: Promise<R>, unreachable: R): 
   try {
     return await action
   } catch (error) {
-    unstable_rethrow(error) // Next.js redirects (e.g. after a save, or to /login) still go through
+    unstable_rethrow(error) // Next.js redirects (e.g. after a save) still go through
     console.error(error)
     return unreachable
   }

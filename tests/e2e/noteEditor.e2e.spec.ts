@@ -32,14 +32,18 @@ test.describe('Note editor', () => {
     await expect(page.getByRole('article')).toBeVisible()
   }
 
+  const signIn = async (tab: Page) => {
+    await tab.goto(`${baseURL}/login`)
+    await tab.getByLabel('Email').fill(testUser.email)
+    await tab.getByLabel('Password').fill(testUser.password)
+    await tab.getByRole('button', { name: 'Sign in' }).click()
+    await expect(tab.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  }
+
   test.beforeAll(async ({ browser }) => {
     await seedTestUser()
     page = await (await browser.newContext()).newPage()
-    await page.goto(`${baseURL}/login`)
-    await page.getByLabel('Email').fill(testUser.email)
-    await page.getByLabel('Password').fill(testUser.password)
-    await page.getByRole('button', { name: 'Sign in' }).click()
-    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+    await signIn(page)
   })
 
   test.afterAll(async () => {
@@ -214,6 +218,32 @@ test.describe('Note editor', () => {
     await expect(page.getByRole('heading', { name: `Offline ${stamp}` })).toBeVisible()
     await expect(page.getByRole('article')).toContainText('Written while offline')
     await expect(page.getByRole('link', { name: '#offline' })).toBeVisible()
+  })
+
+  test('keeps the draft when the session has expired, and saves it after signing in again in another tab', async () => {
+    const title = `Expired ${stamp}`
+    await newNote(title)
+    await page.keyboard.type('Written before the session ended')
+    await page.getByLabel('Tags').fill('expired')
+    await page.context().clearCookies()
+
+    await page.getByRole('tab', { name: 'preview' }).click()
+    await expect(page.getByText('Your session has expired')).toBeVisible()
+    await page.getByRole('tab', { name: 'write' }).click()
+    await page.getByRole('button', { name: 'Create note' }).click()
+    await expect(page.locator('form').getByRole('alert')).toContainText('Your session has expired')
+    await expect(page).toHaveURL(`${baseURL}/notes/new`)
+    await expect(page.getByLabel('Title')).toHaveValue(title)
+    await expect(page.getByLabel('Tags')).toHaveValue('expired')
+    expect(await text()).toBe('Written before the session ended')
+
+    const other = await page.context().newPage()
+    await signIn(other)
+    await other.close()
+    await save()
+    await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    await expect(page.getByRole('article')).toContainText('Written before the session ended')
+    await expect(page.getByRole('link', { name: '#expired' })).toBeVisible()
   })
 
   test.describe('asks before unsaved changes are lost', () => {
