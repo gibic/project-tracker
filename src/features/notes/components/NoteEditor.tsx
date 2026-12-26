@@ -81,6 +81,9 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
     })
   }
 
+  // An archived project that is only here for one of its tasks is not offered as a new link. One that was
+  // linked when the editor opened stays listed after unchecking, so that can be undone.
+  const projectOptions = projects.filter((p) => p.status === 'active' || opened.projectIds.includes(p.id))
   const tasksByProject = projects
     .map((project) => ({ project, tasks: tasks.filter((t) => t.projectId === project.id) }))
     .filter((group) => group.tasks.length > 0)
@@ -151,14 +154,17 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium">Projects</legend>
-          {projects.length === 0 && <p className="text-xs text-muted-foreground">No active projects.</p>}
-          {projects.map((project) => (
+          {projectOptions.length === 0 && <p className="text-xs text-muted-foreground">No active projects.</p>}
+          {projectOptions.map((project) => (
             <label key={project.id} className="flex items-center gap-2 text-sm">
               <Checkbox
                 checked={projectIds.includes(project.id)}
                 onCheckedChange={(on) => setProjectIds((ids) => toggle(ids, project.id, on === true))}
               />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{project.name}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {project.name}
+                {project.status === 'archived' && <span className="text-muted-foreground"> (archived)</span>}
+              </span>
             </label>
           ))}
         </fieldset>
@@ -168,7 +174,10 @@ export function NoteEditor({ note, projects, tasks, defaults = {} }: NoteEditorP
           {tasksByProject.length === 0 && <p className="text-xs text-muted-foreground">No open tasks.</p>}
           {tasksByProject.map(({ project, tasks }) => (
             <div key={project.id} className="flex flex-col gap-1.5">
-              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{project.name}</span>
+              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {project.name}
+                {project.status === 'archived' && ' (archived)'}
+              </span>
               {tasks.map((task) => (
                 <label key={task.id} className="flex items-center gap-2 text-sm">
                   <Checkbox

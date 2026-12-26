@@ -11,7 +11,8 @@ type Props = { searchParams: Promise<{ title?: string; projectId?: string; taskI
 
 export default async function NewNotePage({ searchParams }: Props) {
   const { title, projectId, taskId } = await searchParams
-  const { projects, tasks } = await getNoteEditorOptions(await getAppContext())
+  const linked = { projectIds: projectId ? [projectId] : [], taskIds: taskId ? [taskId] : [] }
+  const { projects, tasks } = await getNoteEditorOptions(await getAppContext(), linked)
 
   return (
     <>
@@ -21,11 +22,7 @@ export default async function NewNotePage({ searchParams }: Props) {
         key={JSON.stringify([title, projectId, taskId])}
         projects={projects}
         tasks={tasks}
-        defaults={{
-          title,
-          projectIds: projectId ? [projectId] : [],
-          taskIds: taskId ? [taskId] : [],
-        }}
+        defaults={{ title, ...linked }}
       />
     </>
   )

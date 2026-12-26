@@ -125,19 +125,31 @@ export const getNote = async (ctx: AppContext, id: ID): Promise<NoteDetail> => {
 }
 
 export interface NoteEditorOptions {
+  /** Active projects, plus archived ones the note or one of its tasks already belongs to. */
   projects: Project[]
   /** Open tasks of active projects, plus any task already linked to the note. */
   tasks: TaskSummary[]
 }
 
-export const getNoteEditorOptions = async (ctx: AppContext, linkedTaskIds: ID[] = []): Promise<NoteEditorOptions> => {
-  const projects = await ctx.projects.list({ status: 'active' })
-  const [open, linked] = await Promise.all([
-    ctx.tasks.listSummaries({ projectIds: projects.map((p) => p.id), excludeStatus: 'done' }),
-    linkedTaskIds.length ? ctx.tasks.listSummaries({ ids: linkedTaskIds }) : Promise.resolve([]),
+/** `linked`: what the note already references, so the editor can show and remove those links too. */
+export const getNoteEditorOptions = async (
+  ctx: AppContext,
+  linked: { projectIds?: ID[]; taskIds?: ID[] } = {},
+): Promise<NoteEditorOptions> => {
+  const { projectIds = [], taskIds = [] } = linked
+  const [allProjects, linkedTasks] = await Promise.all([
+    ctx.projects.list(),
+    taskIds.length ? ctx.tasks.listSummaries({ ids: taskIds }) : Promise.resolve([]),
   ])
-  const tasks = [...open, ...linked.filter((t) => !open.some((o) => o.id === t.id))]
-  return { projects, tasks }
+  const active = allProjects.filter((p) => p.status === 'active')
+  const archived = allProjects.filter(
+    (p) => p.status === 'archived' && (projectIds.includes(p.id) || linkedTasks.some((t) => t.projectId === p.id)),
+  )
+  const open = await ctx.tasks.listSummaries({ projectIds: active.map((p) => p.id), excludeStatus: 'done' })
+  return {
+    projects: [...active, ...archived],
+    tasks: [...open, ...linkedTasks.filter((t) => !open.some((o) => o.id === t.id))],
+  }
 }
 
 export const previewMarkdown =(ctx: AppContext, markdown: unknown): Promise<string> =>

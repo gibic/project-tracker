@@ -619,6 +619,44 @@ test.describe('Workspace', () => {
     }
   })
 
+  test('shows and removes note links to an archived project and its task', async () => {
+    const { payload, project } = await openOwnBoard('Shelved')
+    // Other tests leave "Stays put" tasks in active projects, which the editor lists too.
+    const taskTitle = 'Shelved task'
+    const owner = (await payload.find({ collection: 'users', where: { email: { equals: testUser.email } } })).docs[0]
+    const task = await payload.create({
+      collection: 'tasks',
+      data: { title: taskTitle, project: project.id, status: 'todo', priority: 'medium', position: 2048, owner: owner.id },
+      user: owner,
+    })
+    await payload.update({ collection: 'projects', id: project.id, data: { status: 'archived' } })
+    const projectBox = page.getByRole('checkbox', { name: `${project.name} (archived)` })
+    const taskBox = page.getByRole('checkbox', { name: taskTitle })
+    const linksPanel = page.getByRole('complementary').last()
+
+    // Started from the archived project, the link is visible before saving.
+    await page.goto(`${baseURL}/projects/${project.id}`)
+    await page.getByRole('main').getByRole('link', { name: 'New', exact: true }).click()
+    await expect(projectBox).toBeChecked()
+
+    await page.goto(`${baseURL}/notes/new?projectId=${project.id}&taskId=${task.id}`)
+    await expect(taskBox).toBeChecked()
+    await page.getByLabel('Title').fill(`Shelved note ${Date.now()}`)
+    await page.getByRole('button', { name: 'Create note' }).click()
+    await expect(linksPanel.getByRole('link', { name: project.name })).toBeVisible()
+    await expect(linksPanel.getByRole('link', { name: taskTitle })).toBeVisible()
+
+    await page.getByRole('link', { name: 'Edit', exact: true }).click()
+    await expect(projectBox).toBeChecked()
+    await projectBox.uncheck()
+    await taskBox.uncheck()
+    await page.getByRole('button', { name: 'Save note' }).click()
+    await expect(page.getByRole('heading', { name: /^Shelved note/ })).toBeVisible()
+    await expect(linksPanel.getByRole('heading', { name: 'Links', exact: true })).toBeVisible()
+    await expect(linksPanel.getByRole('link', { name: project.name })).toHaveCount(0)
+    await expect(linksPanel.getByRole('link', { name: taskTitle })).toHaveCount(0)
+  })
+
   test('writes notes linked with [[wiki links]]', async () => {
     await page.goto(`${baseURL}/notes/new`)
     await page.getByLabel('Title').fill(noteTitle)

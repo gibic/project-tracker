@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { getDashboard } from '@/application/dashboard/getDashboard'
-import { createNote, getNote, listTags, updateNote } from '@/application/notes/useCases'
+import { createNote, getNote, getNoteEditorOptions, listTags, updateNote } from '@/application/notes/useCases'
 import {
   BOARD_DONE_LIMIT,
   createProject,
@@ -330,6 +330,25 @@ describe('notes', () => {
     const { ctx } = createInMemoryContext()
     await createNote(ctx, { title: 'Rust' })
     await expect(createNote(ctx, { title: ' rust ' })).rejects.toThrow(/already titled/)
+  })
+
+  it('offers archived projects in the editor only when the note or its tasks belong to them', async () => {
+    const { ctx, project } = await setup()
+    const linked = await createProject(ctx, { name: 'Linked archive', color: 'sky' })
+    const viaTask = await createProject(ctx, { name: 'Task archive', color: 'sky' })
+    const other = await createProject(ctx, { name: 'Other archive', color: 'sky' })
+    const task = await createTask(ctx, { projectId: viaTask.id, title: 'Old task' })
+    await createTask(ctx, { projectId: viaTask.id, title: 'Unrelated old task' })
+    for (const { id } of [linked, viaTask, other]) await setProjectArchived(ctx, id, true)
+
+    const none = await getNoteEditorOptions(ctx)
+    expect(none.projects.map((p) => p.id)).toEqual([project.id])
+    expect(none.tasks).toEqual([])
+
+    const options = await getNoteEditorOptions(ctx, { projectIds: [linked.id], taskIds: [task.id] })
+    expect(options.projects[0].id).toBe(project.id)
+    expect(options.projects.slice(1).map((p) => p.name).sort()).toEqual(['Linked archive', 'Task archive'])
+    expect(options.tasks.map((t) => t.title)).toEqual(['Old task'])
   })
 
   it('resolves wiki links and backlinks, including notes created later', async () => {

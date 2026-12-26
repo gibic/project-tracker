@@ -13,7 +13,7 @@ export default async function EditNotePage({ params }: Props) {
   const { id } = await params
   const { note, options } = await loadOrNotFound(async (ctx) => {
     const { note } = await getNote(ctx, id)
-    return { note, options: await getNoteEditorOptions(ctx, note.taskIds) }
+    return { note, options: await getNoteEditorOptions(ctx, note) }
   })
 
   return (
