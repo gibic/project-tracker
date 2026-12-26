@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Suspense, use, useEffect, useSyncExternalStore } from 'react'
+import { Suspense, use, useEffect, useRef, useSyncExternalStore } from 'react'
 
 import type { Project } from '@/domain/projects/project'
 
@@ -102,6 +102,9 @@ export function Sidebar({ projects, userLabel }: { projects: Promise<SidebarProj
   const navOpen = useUIStore((s) => s.navOpen)
   const setNavOpen = useUIStore((s) => s.setNavOpen)
   const setPaletteOpen = useUIStore((s) => s.setPaletteOpen)
+  const drawerRef = useRef<HTMLElement>(null)
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
 
   // Persisted preferences load after mount to keep SSR and first client render identical.
   useEffect(() => {
@@ -110,10 +113,38 @@ export function Sidebar({ projects, userLabel }: { projects: Promise<SidebarProj
 
   useEffect(() => setNavOpen(false), [pathname, setNavOpen])
 
+  // The open drawer acts as a modal: focus moves in, Esc closes it, and focus goes back on close.
+  useEffect(() => {
+    if (!navOpen) return
+    const drawer = drawerRef.current
+    const openButton = openButtonRef.current
+    closeButtonRef.current?.focus({ preventScroll: true })
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Esc belongs to whatever is open on top of the drawer: the command palette, a dialog or a select.
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      setNavOpen(false)
+    }
+    // From `md` up the sidebar is always visible, and the page must not stay inert behind it.
+    const desktop = window.matchMedia('(min-width: 48rem)')
+    const onDesktop = () => {
+      if (desktop.matches) setNavOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    desktop.addEventListener('change', onDesktop)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      desktop.removeEventListener('change', onDesktop)
+      // Leave focus alone when the new page or a dialog has already taken it.
+      const active = document.activeElement
+      if (!active || active === document.body || drawer?.contains(active)) openButton?.focus({ preventScroll: true })
+    }
+  }, [navOpen, setNavOpen])
+
   return (
     <>
-      <div className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4 md:hidden">
-        <Button variant="ghost" size="icon" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
+      <div inert={navOpen} className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4 md:hidden">
+        <Button ref={openButtonRef} variant="ghost" size="icon" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
           <MenuIcon />
         </Button>
         <span className="font-display text-xl font-extrabold tracking-[-0.03em]">Workspace<span className="text-destructive-foreground">.</span></span>
@@ -127,16 +158,26 @@ export function Sidebar({ projects, userLabel }: { projects: Promise<SidebarProj
       )}
 
       <aside
+        ref={drawerRef}
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-sidebar text-sidebar-foreground transition-transform md:sticky md:top-0 md:h-screen md:translate-x-0',
-          navOpen ? 'translate-x-0' : '-translate-x-full',
+          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-sidebar text-sidebar-foreground md:visible md:sticky md:top-0 md:h-screen md:translate-x-0',
+          // `invisible` keeps the closed drawer out of the tab order and away from screen readers. It is only
+          // transitioned on close (to stay visible while sliding out): on open it must apply at once to take focus.
+          navOpen ? 'translate-x-0 transition-[translate]' : 'invisible -translate-x-full transition-[translate,visibility]',
         )}
       >
         <div className="flex h-14 items-center justify-between px-4">
           <Link href="/" className="font-display text-2xl leading-none font-extrabold tracking-[-0.03em]">
             Workspace<span className="text-destructive-foreground">.</span>
           </Link>
-          <Button variant="ghost" size="icon" className="md:hidden" aria-label="Close navigation" onClick={() => setNavOpen(false)}>
+          <Button
+            ref={closeButtonRef}
+            variant="ghost"
+            size="icon"
+            className="md:hidden"
+            aria-label="Close navigation"
+            onClick={() => setNavOpen(false)}
+          >
             <XIcon />
           </Button>
         </div>

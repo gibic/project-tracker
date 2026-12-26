@@ -492,6 +492,96 @@ test.describe('Workspace', () => {
     await expect(page.getByRole('main').getByRole('link', { name: /^Busy \d+/ })).toHaveCount(12)
   })
 
+  test.describe('mobile navigation drawer', () => {
+    const drawer = () => page.getByRole('complementary')
+    const openButton = () => page.getByRole('button', { name: 'Open navigation' })
+    const closeButton = () => page.getByRole('button', { name: 'Close navigation' })
+    /** Presses Tab `times` times and reports, for each stop, whether focus was in the drawer or in the page. */
+    const tabStops = async (times: number) => {
+      const stops: string[] = []
+      for (let i = 0; i < times; i++) {
+        await page.keyboard.press('Tab')
+        stops.push(
+          await page.evaluate(() => {
+            const active = document.activeElement
+            // `nextjs-portal` is the dev tools button of `next dev`.
+            if (!active || active === document.body || active.localName === 'nextjs-portal') return 'none'
+            return active.closest('aside') ? 'drawer' : 'page'
+          }),
+        )
+      }
+      return stops
+    }
+
+    test.beforeEach(async () => {
+      await page.setViewportSize({ width: 390, height: 664 })
+      await page.goto(baseURL)
+      await expect(openButton()).toBeVisible()
+    })
+
+    test.afterAll(async () => {
+      await page.setViewportSize({ width: 1280, height: 720 })
+    })
+
+    test('is out of the tab order while closed', async () => {
+      await expect(drawer()).toBeHidden()
+      const stops = await tabStops(12)
+      expect(stops).toContain('page')
+      expect(stops).not.toContain('drawer')
+    })
+
+    test('takes focus, keeps it, and closes on Esc', async () => {
+      await openButton().click()
+      await expect(closeButton()).toBeFocused()
+      const stops = await tabStops(25)
+      expect(stops).toContain('drawer')
+      expect(stops).not.toContain('page')
+
+      await page.keyboard.press('Escape')
+      await expect(drawer()).toBeHidden()
+      await expect(openButton()).toBeFocused()
+    })
+
+    test('Esc closes what is open on top of the drawer first', async () => {
+      await openButton().click()
+      await drawer().getByRole('button', { name: /^Search/ }).click()
+      const palette = page.getByRole('dialog', { name: 'Command palette' })
+      await expect(palette).toBeVisible()
+
+      await page.keyboard.press('Escape')
+      await expect(palette).toBeHidden()
+      await expect(closeButton()).toBeVisible()
+
+      await drawer().getByRole('combobox', { name: 'Select a theme' }).click()
+      await expect(page.getByRole('listbox')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('listbox')).toBeHidden()
+      await expect(closeButton()).toBeVisible()
+
+      await page.keyboard.press('Escape')
+      await expect(drawer()).toBeHidden()
+    })
+
+    test('closes after following a link, and the page is usable again', async () => {
+      await openButton().click()
+      await drawer().getByRole('link', { name: 'Projects', exact: true }).click()
+      await expect(page).toHaveURL(`${baseURL}/projects`)
+      await expect(drawer()).toBeHidden()
+      await page.getByRole('button', { name: 'New project' }).click()
+      await page.getByLabel('Name').fill('Usable')
+      await expect(page.getByLabel('Name')).toHaveValue('Usable')
+    })
+
+    test('growing to the desktop layout keeps the sidebar and frees the page', async () => {
+      await openButton().click()
+      await expect(page.locator('main')).toHaveAttribute('inert')
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await expect(page.locator('main')).not.toHaveAttribute('inert')
+      await expect(drawer().getByRole('link', { name: 'Projects', exact: true })).toBeVisible()
+      expect(await tabStops(1)).not.toEqual(['none'])
+    })
+  })
+
   test('writes notes linked with [[wiki links]]', async () => {
     await page.goto(`${baseURL}/notes/new`)
     await page.getByLabel('Title').fill(noteTitle)
