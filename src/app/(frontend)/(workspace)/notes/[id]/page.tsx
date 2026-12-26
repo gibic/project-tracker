@@ -12,6 +12,7 @@ import { MetaLabel } from '@/features/shared/headings'
 import { PageHeader } from '@/features/shared/PageHeader'
 import { loadOrNotFound } from '@/features/shared/server'
 import { taskHref } from '@/features/tasks/taskHref'
+import { cn } from '@/utilities/ui'
 
 type Props = { params: Promise<{ id: string }> }
 
@@ -30,6 +31,9 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     </section>
   )
 }
+
+/** Long titles wrap inside the side panel instead of widening the page. */
+const titleClass = 'min-w-0 [overflow-wrap:anywhere]'
 
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>
 
@@ -74,8 +78,8 @@ export default async function NotePage({ params }: Props) {
             <Section title="Projects">
               {projects.map((project) => (
                 <Link key={project.id} href={`/projects/${project.id}`} className="flex items-center gap-2 text-sm hover:underline">
-                  <FolderKanbanIcon className="size-4 text-muted-foreground" />
-                  {project.name}
+                  <FolderKanbanIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <span className={titleClass}>{project.name}</span>
                 </Link>
               ))}
             </Section>
@@ -86,11 +90,11 @@ export default async function NotePage({ params }: Props) {
               {tasks.map((task) => (
                 <Link key={task.id} href={taskHref(task.projectId, task.id, task.status)} className="flex items-center gap-2 text-sm hover:underline">
                   {task.status === 'done' ? (
-                    <CheckCircle2Icon className="size-4 text-muted-foreground" />
+                    <CheckCircle2Icon className="size-4 shrink-0 text-muted-foreground" />
                   ) : (
-                    <CircleIcon className="size-4 text-muted-foreground" />
+                    <CircleIcon className="size-4 shrink-0 text-muted-foreground" />
                   )}
-                  <span className={task.status === 'done' ? 'line-through' : undefined}>{task.title}</span>
+                  <span className={cn(titleClass, task.status === 'done' && 'line-through')}>{task.title}</span>
                 </Link>
               ))}
             </Section>
@@ -103,8 +107,8 @@ export default async function NotePage({ params }: Props) {
               wikiLinks.map((link) =>
                 link.noteId ? (
                   <Link key={link.title} href={`/notes/${link.noteId}`} className="flex items-center gap-2 text-sm hover:underline">
-                    <LinkIcon className="size-4 text-muted-foreground" />
-                    {link.title}
+                    <LinkIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className={titleClass}>{link.title}</span>
                   </Link>
                 ) : (
                   <Link
@@ -113,8 +117,8 @@ export default async function NotePage({ params }: Props) {
                     className="flex items-center gap-2 text-sm text-muted-foreground hover:underline"
                     title="Create this note"
                   >
-                    <LinkIcon className="size-4" />
-                    {link.title} <span className="text-xs">(new)</span>
+                    <LinkIcon className="size-4 shrink-0" />
+                    <span className={titleClass}>{link.title}</span> <span className="text-xs">(new)</span>
                   </Link>
                 ),
               )
@@ -127,8 +131,8 @@ export default async function NotePage({ params }: Props) {
             ) : (
               backlinks.map((backlink) => (
                 <Link key={backlink.id} href={`/notes/${backlink.id}`} className="flex items-center gap-2 text-sm hover:underline">
-                  <LinkIcon className="size-4 rotate-180 text-muted-foreground" />
-                  {backlink.title}
+                  <LinkIcon className="size-4 shrink-0 rotate-180 text-muted-foreground" />
+                  <span className={titleClass}>{backlink.title}</span>
                 </Link>
               ))
             )}

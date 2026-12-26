@@ -68,8 +68,9 @@ const parserOptions: HTMLReactParserOptions = {
 
     if (node.name === 'div' && node.attribs.class === 'note-table') return <>{children()}</>
     if (node.name === 'table') {
+      // Tables scroll sideways in their own box, so their words and inline code stay in one piece.
       return (
-        <div className="not-prose my-6 overflow-hidden rounded-md border">
+        <div className="not-prose my-6 overflow-hidden rounded-md border [overflow-wrap:normal] [&_code]:whitespace-nowrap">
           <Table>{children()}</Table>
         </div>
       )
@@ -92,7 +93,7 @@ const parserOptions: HTMLReactParserOptions = {
     if (Part) return <Part {...attributesToProps(node.attribs)}>{children()}</Part>
     if (node.name === 'code' && !(node.parent instanceof Element && node.parent.name === 'pre')) {
       return (
-        <code className="rounded bg-muted px-[0.3rem] py-[0.2rem] font-mono text-[0.875em] font-semibold whitespace-nowrap">
+        <code className="rounded bg-muted px-[0.3rem] py-[0.2rem] font-mono text-[0.875em] font-semibold">
           {children()}
         </code>
       )
@@ -113,7 +114,7 @@ export function NoteHtml({
   return (
     <div
       className={cn(
-        'prose prose-sm max-w-none dark:prose-invert prose-code:before:content-none prose-code:after:content-none',
+        'prose prose-sm max-w-none [overflow-wrap:anywhere] dark:prose-invert prose-code:before:content-none prose-code:after:content-none',
         '[&_.wiki-link]:font-medium [&_.wiki-link]:text-link [&_.wiki-link]:no-underline [&_.wiki-link-missing]:border-b [&_.wiki-link-missing]:border-dashed [&_.wiki-link-missing]:opacity-70',
         '[&_.not-prose_a:not(.wiki-link)]:underline [&_.not-prose_a:not(.wiki-link)]:underline-offset-4',
         className,

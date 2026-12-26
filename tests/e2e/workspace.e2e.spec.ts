@@ -582,6 +582,43 @@ test.describe('Workspace', () => {
     })
   })
 
+  test('long text in a note wraps instead of widening the page', async () => {
+    const long = 'verylongsegment'.repeat(10)
+    const pageOverflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    await page.goto(`${baseURL}/notes/new`)
+    await page.getByLabel('Title').fill(`Long text ${Date.now()}`)
+    await page.getByLabel('Content').fill(
+      [
+        `Link: https://example.com/${long}`,
+        `## ${long}`,
+        `- ${long}`,
+        'Run `pnpm exec something --with-a-long-option value --another-long-option value --third` now',
+        `[[${long}]]`,
+        `| A | B |\n| --- | --- |\n| ${long} | \`some inline code\` |`,
+      ].join('\n\n'),
+    )
+    await page.getByRole('tab', { name: 'Preview' }).click()
+    await expect(page.getByRole('paragraph').filter({ hasText: 'Link: https://example.com' })).toBeVisible()
+    try {
+      await page.setViewportSize({ width: 390, height: 664 })
+      expect(await pageOverflow()).toBe(0)
+
+      await page.getByRole('button', { name: 'Create note' }).click()
+      const article = page.getByRole('article')
+      await expect(article.getByText('Link: https://example.com')).toBeVisible()
+      await expect(page.getByRole('complementary').getByRole('link', { name: `${long} (new)` })).toBeVisible()
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 720 })
+        expect(await pageOverflow()).toBe(0)
+      }
+      // A table keeps its words whole and scrolls in its own box.
+      const scroller = article.getByRole('table').locator('..')
+      expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 })
+    }
+  })
+
   test('writes notes linked with [[wiki links]]', async () => {
     await page.goto(`${baseURL}/notes/new`)
     await page.getByLabel('Title').fill(noteTitle)
